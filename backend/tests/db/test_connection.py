@@ -36,10 +36,12 @@ def test_required_tables_exist(db: Session) -> None:
 
 def test_seed_workshop_inserts_row(db: Session, seed_workshop: int) -> None:
     shop_id = seed_workshop
+
+    assert shop_id is not None
+
     name = db.execute(
         text("SELECT name FROM workshop WHERE id = :shop_id"),
         {"shop_id": shop_id},
     ).scalar_one()
 
-    assert shop_id is not None
     assert name == "تعمیرگاه تست"
