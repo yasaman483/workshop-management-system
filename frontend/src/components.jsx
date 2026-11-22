@@ -77,7 +77,6 @@ export function useStoredState(key, initial) {
 export function Dashboard({ role, active = 'home', onAction, children }) {
   const { user } = useSession();
   const admin = role === 'admin';
-  const roleLabel = { customer: 'پنل مشتری', manager: 'پنل مدیر تعمیرگاه', admin: 'مدیریت سامانه' }[role];
   const tabs = admin
     ? [['home', 'grid', 'داشبورد'], ['users', 'users', 'کاربران'], ['workshops', 'store', 'تعمیرگاه‌ها'], ['management', 'settings', 'مدیریت']]
     : role === 'manager'
@@ -86,16 +85,16 @@ export function Dashboard({ role, active = 'home', onAction, children }) {
   return <main className={`phone dashboard ${role}`}>
     <header className="dashboard-header">
       <a className="brand" href={`/${role}`} aria-label="مکامن، خانه"><Brand /></a>
-      <div className="dashboard-heading"><span>به مکامن خوش آمدید</span><strong>{roleLabel}</strong></div>
+      <div className="dashboard-heading"><strong>به مکامن خوش آمدید</strong></div>
       {!admin && <form className="header-search" onSubmit={event => { event.preventDefault(); onAction('search', new FormData(event.currentTarget).get('query')); }}><Icon name="search" /><input name="query" aria-label="جستجو" placeholder={role === 'customer' ? 'جستجوی تعمیرگاه یا خدمات...' : 'جستجو...'} /></form>}
       <button className="icon-button" aria-label="اعلان‌ها" onClick={() => onAction('notifications')}><Icon name="bell" /></button>
       <button className="icon-button" aria-label={admin ? 'حساب مدیر' : 'پروفایل'} onClick={() => onAction('profile')}><Icon name={admin ? 'shield' : 'user'} /></button>
     </header>
     <div className="dashboard-content">{children}</div>
     <nav className="bottom-nav" aria-label="منوی اصلی">
-      <div className="sidebar-heading"><a className="brand" href={`/${role}`}><Brand /></a><p>{roleLabel}</p></div>
+      <div className="sidebar-heading"><a className="brand" href={`/${role}`}><Brand /></a></div>
       <div className="nav-items">{tabs.map(([id, icon, label]) => <button key={id} onClick={() => onAction(id)} aria-current={active === id ? 'page' : undefined}><Icon name={icon} /><span>{label}</span></button>)}</div>
-      <div className="sidebar-account"><span className="icon-circle"><Icon name="user" /></span><strong>{user.first_name} {user.last_name}</strong><span>{roleLabel}</span><button onClick={() => onAction('profile')}>مشاهده حساب کاربری</button></div>
+      <div className="sidebar-account"><span className="icon-circle"><Icon name="user" /></span><strong>{user.first_name} {user.last_name}</strong><button onClick={() => onAction('profile')}>مشاهده حساب کاربری</button></div>
     </nav>
   </main>;
 }

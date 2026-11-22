@@ -24,7 +24,6 @@
   .dashboard-header { grid-column: 2; grid-row: 1; height: 96px; padding: 22px 32px; gap: 14px; border-bottom: 1px solid #e8eef5; }
   .dashboard-header > .brand { display: none; }
   .dashboard-heading { display: flex; flex-direction: column; gap: 5px; white-space: nowrap; }
-  .dashboard-heading span { color: #7b8da1; font-size: 13px; }
   .dashboard-heading strong { font-size: 20px; }
   .header-search { flex: 0 1 340px; margin-right: auto; height: 46px; background: #f4f7fb; box-shadow: none; border: 1px solid #e7edf3; padding: 0 14px; }
   .header-search input { font-size: 13px; }
@@ -33,14 +32,12 @@
   .bottom-nav { grid-column: 1; grid-row: 1 / span 2; position: static; left: auto; bottom: auto; transform: none; width: auto; height: auto; display: flex; flex-direction: column; align-items: stretch; padding: 28px 18px; gap: 28px; border: 0; border-left: 1px solid #e6edf5; border-radius: 0 24px 24px 0; background: #f8fafd; box-shadow: none; backdrop-filter: none; }
   .sidebar-heading { display: block; padding: 0 8px 26px; border-bottom: 1px solid #e3ebf4; }
   .sidebar-heading .brand { font-size: 26px; }
-  .sidebar-heading p { margin: 14px 0 0; font-size: 13px; color: #7b8da1; }
   .nav-items { display: grid; gap: 10px; }
   .bottom-nav .nav-items button { flex-direction: row; justify-content: flex-start; gap: 14px; height: 54px; border-radius: 11px; padding: 12px 16px; font-size: 14px; color: #6c819a; }
   .bottom-nav .nav-items button:hover { background: #eaf1f9; }
   .bottom-nav .nav-items button[aria-current=page] { background: var(--navy); color: white; box-shadow: 0 6px 14px #082f511c; }
   .sidebar-account { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: auto; padding: 22px 12px; border: 1px solid #e3eaf3; border-radius: 15px; background: white; text-align: center; }
   .sidebar-account strong { font-size: 14px; overflow-wrap: anywhere; }
-  .sidebar-account > span:last-of-type { color: #8090a5; font-size: 12px; }
   .bottom-nav .sidebar-account button { height: auto; font-size: 12px; padding: 6px; color: #17557b; }
   .section-heading, .customer .section-heading, .admin .section-heading { margin: 26px 0 16px; }
   .section-heading h2 { font-size: 17px; gap: 10px; }

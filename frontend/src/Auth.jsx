@@ -46,7 +46,7 @@ export default function Auth({ signup, navigate }) {
     let accountCreated = false;
     try {
       if (signup) {
-        await api.register({ first_name: data.firstName.trim(), last_name: data.lastName.trim(), phone, password: data.password, role: data.role });
+        await api.register({ first_name: data.firstName.trim(), last_name: data.lastName.trim(), phone, password: data.password });
         accountCreated = true;
       }
       const profile = await login(phone, data.password);
@@ -64,7 +64,7 @@ export default function Auth({ signup, navigate }) {
   return <main className={`phone auth ${signup ? 'signup' : 'login'}`}>
     <header className="auth-heading"><h1 className="brand"><Brand /></h1><p>راه‌حلی مطمئن برای خودروی شما</p><small>{signup ? 'برای استفاده از خدمات، اطلاعات زیر را وارد کنید' : 'برای ادامه وارد حساب کاربری خود شوید'}</small></header>
     <form className="auth-form" onSubmit={submit}>
-      {signup && <><div className="name-fields"><input name="firstName" aria-label="نام" placeholder="نام" autoComplete="given-name" required maxLength={60} /><input name="lastName" aria-label="نام خانوادگی" placeholder="نام خانوادگی" autoComplete="family-name" required maxLength={60} /></div><select name="role" aria-label="نوع حساب" defaultValue="CUSTOMER"><option value="CUSTOMER">مشتری</option><option value="SHOP_MANAGER">مدیر تعمیرگاه</option></select></>}
+      {signup && <div className="name-fields"><input name="firstName" aria-label="نام" placeholder="نام" autoComplete="given-name" required maxLength={60} /><input name="lastName" aria-label="نام خانوادگی" placeholder="نام خانوادگی" autoComplete="family-name" required maxLength={60} /></div>}
       <input name="phone" type="tel" inputMode="tel" aria-label="شماره تلفن" placeholder="شماره تلفن" autoComplete={signup ? 'tel' : 'username'} defaultValue={signup ? '' : remembered} required maxLength={11} />
       <input name="password" type="password" aria-label="رمز عبور" placeholder="رمز عبور" autoComplete={signup ? 'new-password' : 'current-password'} required minLength={signup ? 8 : 1} maxLength={64} />
       {signup && <input name="confirmPassword" type="password" aria-label="تکرار رمز عبور" placeholder="تکرار رمز عبور" autoComplete="new-password" required minLength={8} maxLength={64} />}
