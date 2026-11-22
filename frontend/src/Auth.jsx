@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal } from './components.jsx';
+import { Brand, Modal } from './components.jsx';
 import { api, normalizePhone, rolePath } from './api.js';
 import { useSession } from './session.jsx';
 import './auth.css';
@@ -62,7 +62,7 @@ export default function Auth({ signup, navigate }) {
   }
 
   return <main className={`phone auth ${signup ? 'signup' : 'login'}`}>
-    <header className="auth-heading"><h1 className="brand">مکامن؛</h1><p>راه‌حلی مطمئن برای خودروی شما</p><small>{signup ? 'برای استفاده از خدمات، اطلاعات زیر را وارد کنید' : 'برای ادامه وارد حساب کاربری خود شوید'}</small></header>
+    <header className="auth-heading"><h1 className="brand"><Brand /></h1><p>راه‌حلی مطمئن برای خودروی شما</p><small>{signup ? 'برای استفاده از خدمات، اطلاعات زیر را وارد کنید' : 'برای ادامه وارد حساب کاربری خود شوید'}</small></header>
     <form className="auth-form" onSubmit={submit}>
       {signup && <><div className="name-fields"><input name="firstName" aria-label="نام" placeholder="نام" autoComplete="given-name" required maxLength={60} /><input name="lastName" aria-label="نام خانوادگی" placeholder="نام خانوادگی" autoComplete="family-name" required maxLength={60} /></div><select name="role" aria-label="نوع حساب" defaultValue="CUSTOMER"><option value="CUSTOMER">مشتری</option><option value="SHOP_MANAGER">مدیر تعمیرگاه</option></select></>}
       <input name="phone" type="tel" inputMode="tel" aria-label="شماره تلفن" placeholder="شماره تلفن" autoComplete={signup ? 'tel' : 'username'} defaultValue={signup ? '' : remembered} required maxLength={11} />

@@ -378,10 +378,55 @@ def four_hour_schedule(page, notes):
     notes.append('20:00-24:00 boundary is accepted; intervals ending the next day are blocked; deleting a slot persists. Legacy 08:00-18:00 data is untouched until explicit resaving and then stored as four-hour slots.')
 
 
+def desktop_layouts(page, notes):
+    for width, height in [(1024, 768), (1280, 800), (1440, 1000), (1920, 1080)]:
+        page.set_viewport_size({'width': width, 'height': height})
+        for path in ['/login', '/signup', '/customer', '/manager', '/admin']:
+            if path in ['/customer', '/manager', '/admin']:
+                login_as(page, {'/customer': 'CUSTOMER', '/manager': 'SHOP_MANAGER', '/admin': 'ADMIN'}[path])
+            open_page(page, path)
+            expect(page.get_by_role('heading', level=1)).to_be_visible()
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'Horizontal overflow: {path} at {width}'
+            box = page.locator('.phone').bounding_box()
+            assert box['width'] >= min(width - 100, 1100), f'Desktop page still has a narrow phone frame: {path}'
+            logo = page.locator('.brand-mark img:visible').first
+            expect(logo).to_be_visible()
+            assert logo.evaluate('(el) => el.complete && el.naturalWidth > 0')
+            if path in ['/login', '/signup']:
+                form = page.locator('.auth-form').bounding_box()
+                promo = page.locator('.promo').bounding_box()
+                assert form['x'] > promo['x'] + promo['width'], 'Authentication columns overlap'
+                assert abs(form['y'] - promo['y']) < 350, 'Promo is still below the form on desktop'
+            else:
+                expect(page.locator('.sidebar-heading')).to_be_visible()
+                nav = page.locator('.bottom-nav').bounding_box()
+                content = page.locator('.dashboard-content').bounding_box()
+                assert nav['x'] >= content['x'] + content['width'] - 1, 'Sidebar is not on the right'
+                assert page.locator('.dashboard-content').evaluate('(el) => el.scrollWidth <= el.clientWidth'), f'Dashboard content overflow: {path}'
+            if width == 1440:
+                page.screenshot(path=str(SHOTS / f'desktop-{path[1:]}.png'), full_page=True)
+            notes.append(f'{path}: full desktop layout and original logo loaded without horizontal overflow at {width}x{height}.')
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    login_as(page)
+    page.get_by_role('button', name='رزرو نوبت', exact=True).first.click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    assert page.get_by_role('dialog').bounding_box()['width'] >= 500
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    page.get_by_role('button', name='جستجو', exact=True).click()
+    expect(page.get_by_role('dialog')).to_contain_text('تعمیرگاه نمونه مکامن')
+    close_modal(page)
+    import hashlib
+    logo = page.context.request.get(BASE + '/images/wrench-logo.png')
+    assert logo.status == 200
+    assert hashlib.sha256(logo.body()).digest() == hashlib.sha256(Path('public/images/wrench-logo.png').read_bytes()).digest()
+    notes.append('Desktop booking modal, sidebar search, Escape close and exact PNG asset delivery passed.')
+
+
 failures = 0
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel='chrome', headless=True)
-    for name, case in [('responsive-routes', responsive), ('authentication', authentication), ('customer-interactions', customer), ('manager-settings', manager), ('admin-panels', administration), ('api-errors-and-roles', api_errors_and_roles), ('manager-registration', manager_registration), ('account-isolation', account_isolation), ('four-hour-schedule', four_hour_schedule)]:
+    for name, case in [('responsive-routes', responsive), ('authentication', authentication), ('customer-interactions', customer), ('manager-settings', manager), ('admin-panels', administration), ('api-errors-and-roles', api_errors_and_roles), ('manager-registration', manager_registration), ('account-isolation', account_isolation), ('four-hour-schedule', four_hour_schedule), ('desktop-layouts', desktop_layouts)]:
         if len(sys.argv) > 2 and name not in sys.argv[2:]:
             continue
         context = browser.new_context(viewport={'width': 390, 'height': 844}, locale='fa-IR', timezone_id='Asia/Tehran')
