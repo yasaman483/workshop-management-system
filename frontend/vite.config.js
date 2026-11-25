@@ -3,7 +3,7 @@ import { defineConfig, loadEnv, normalizePath } from 'vite';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const target = process.env.API_PROXY_TARGET || env.API_PROXY_TARGET || 'http://localhost:8000';
-  const proxy = { '/auth': { target, changeOrigin: true } };
+  const proxy = Object.fromEntries(['/auth', '/vehicles', '/vehicle-brands'].map(path => [path, { target, changeOrigin: true }]));
   return {
     esbuild: { jsx: 'automatic' },
     server: {

@@ -125,6 +125,19 @@ def authentication(page, notes):
     notes.append('Real registration accepts normalized Persian phone digits; terms and field validation work; returned profile is shown; API logout removes the refresh cookie and protected pages redirect to login.')
 
 
+def add_vehicle(page):
+    page.get_by_role('button', name='افزودن خودرو', exact=True).click()
+    page.get_by_label('برند خودرو', exact=True).select_option(label='Peugeot')
+    expect(page.get_by_label('مدل خودرو', exact=True).locator('option')).to_have_count(6)
+    page.get_by_label('مدل خودرو', exact=True).select_option(label='206')
+    page.get_by_label('دو رقم اول پلاک', exact=True).fill('75')
+    page.get_by_label('حرف پلاک', exact=True).select_option('ب')
+    page.get_by_label('سه رقم پلاک', exact=True).fill(str(secrets.randbelow(900) + 100))
+    page.get_by_label('کد ایران', exact=True).fill('34')
+    page.get_by_role('button', name='ثبت خودرو', exact=True).click()
+    expect(page.locator('.vehicle-card')).to_have_count(1)
+
+
 def customer(page, notes):
     login_as(page)
     page.get_by_label('شهر', exact=True).select_option(label='مشهد')
@@ -137,13 +150,11 @@ def customer(page, notes):
     expect(page.get_by_role('dialog')).to_contain_text('تعمیرگاه نمونه مکامن')
     close_modal(page)
     page.get_by_role('button', name='خودروهای من', exact=True).click()
-    page.get_by_label('مدل خودرو').fill('پژو ۲۰۶')
-    page.get_by_label('پلاک خودرو').fill('۱۲ ب ۳۴۵ ایران ۶۷')
-    page.get_by_role('button', name='افزودن خودرو').click()
-    expect(page.get_by_role('dialog')).to_contain_text('پژو ۲۰۶')
+    add_vehicle(page)
+    expect(page.get_by_role('dialog')).to_contain_text('Peugeot 206')
     page.reload()
     page.get_by_role('button', name='خودروهای من', exact=True).click()
-    expect(page.get_by_role('dialog')).to_contain_text('پژو ۲۰۶')
+    expect(page.get_by_role('dialog')).to_contain_text('Peugeot 206')
     close_modal(page)
     notes.append('City/service filters return matching/empty states; a car can be added and survives reload.')
     page.get_by_role('button', name='رزرو نوبت', exact=True).first.click()
@@ -152,7 +163,7 @@ def customer(page, notes):
     page.get_by_label('تاریخ', exact=True).fill(date)
     page.get_by_label('ساعت', exact=True).select_option('10:00')
     page.get_by_role('button', name='ثبت نوبت', exact=True).click()
-    expect(page.get_by_role('dialog')).to_contain_text('پژو ۲۰۶')
+    expect(page.get_by_role('dialog')).to_contain_text('Peugeot 206')
     close_modal(page)
     expect(page.locator('.appointment-preview')).to_contain_text('تعویض روغن')
     page.reload()
@@ -163,6 +174,7 @@ def customer(page, notes):
     close_modal(page)
     page.get_by_role('button', name='خودروهای من', exact=True).click()
     page.get_by_role('button', name='حذف خودرو').click()
+    page.get_by_role('button', name='تأیید حذف').click()
     expect(page.get_by_role('dialog')).to_contain_text('هنوز خودرویی')
     notes.append('Booking uses the saved car, updates upcoming card, persists after reload, and can be cancelled; saved car can be removed.')
 
@@ -321,9 +333,7 @@ def roles_without_labels(page, notes):
 def account_isolation(page, notes):
     first_phone = login_as(page)
     page.get_by_role('button', name='خودروهای من', exact=True).click()
-    page.get_by_label('مدل خودرو').fill('خودروی حساب اول')
-    page.get_by_label('پلاک خودرو').fill('پلاک آزمایشی')
-    page.get_by_role('button', name='افزودن خودرو').click()
+    add_vehicle(page)
     close_modal(page)
     page.get_by_role('button', name='پروفایل', exact=True).first.click()
     page.get_by_role('button', name='خروج از حساب').click()
@@ -334,8 +344,8 @@ def account_isolation(page, notes):
     close_modal(page)
     login_as(page, phone=first_phone)
     page.get_by_role('button', name='خودروهای من', exact=True).click()
-    expect(page.get_by_role('dialog')).to_contain_text('خودروی حساب اول')
-    notes.append('Local demo records are scoped by /auth/me user ID: a second authenticated account cannot see the first account car; signing back in restores the original record.')
+    expect(page.get_by_role('dialog')).to_contain_text('Peugeot 206')
+    notes.append('Vehicle records belong to the server-authenticated account: a second account cannot see the first account car; signing back in reloads the original server record.')
 
 
 def four_hour_schedule(page, notes):
@@ -476,13 +486,13 @@ with sync_playwright() as playwright:
             text = f'# {name}\n\n- Time (Asia/Tehran): {started.isoformat()}\n- Browser: installed Google Chrome, headless, fresh isolated context\n- Target: {BASE}\n- Result: {result}\n\n'
             text += '\n'.join(f'- {note}' for note in notes)
             text += '\n\nBrowser errors: ' + ('none' if not errors else '\n'.join(errors))
-            text += '\n\nAPI fixture: original users-management-api source, commit 1d7d605, disposable SQLite; real HTTP requests through the Docker frontend proxy. Missing-session 401 and deliberate error responses are expected.\n'
+            text += '\n\nAPI fixture: original vehicles-development source, commit cd0eab6, disposable SQLite; real HTTP requests through the Docker frontend proxy. Missing-session 401 and deliberate error responses are expected.\n'
             if console_messages:
                 text += '\nExpected HTTP failure console entries:\n' + '\n'.join('- ' + message for message in console_messages) + '\n'
             if detail:
                 text += f'\n\n```text\n{detail}\n```\n'
             file = REPORTS / f'{started:%Y%m%d-%H%M%S}-{name}.md'
-            file.write_text(text.rstrip() + '\n', encoding='utf-8')
+            file.write_text(text + '\n', encoding='utf-8')
             print(f'{name}: {result}; {file}')
             if detail:
                 print(detail.encode('ascii', errors='replace').decode())
