@@ -59,7 +59,10 @@ def responsive(page, notes):
             expect(page.get_by_role('heading', level=1)).to_be_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'Horizontal overflow: {path} at {width}'
             assert page.evaluate("Array.from(document.images).every(i => i.complete && i.naturalWidth > 0)"), f'Broken image: {path}'
-            assert page.evaluate("document.fonts.check('16px Vazirmatn')"), 'Persian font failed to load'
+            assert page.evaluate('''async () => {
+                const faces = await document.fonts.load('400 16px "Yekan Bakh"');
+                return faces.length > 0 && faces.every(face => face.status === 'loaded');
+            }'''), 'Yekan Bakh font failed to load'
             if path == '/manager':
                 colors = page.locator('.workshop-banner > button').evaluate('(el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]')
                 assert colors[0] != colors[1], 'Workshop completion button text must contrast with its background'

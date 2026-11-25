@@ -1,13 +1,13 @@
 @font-face {
-  font-family: Vazirmatn;
-  src: url('/fonts/Vazirmatn.woff2') format('woff2');
+  font-family: 'Yekan Bakh';
+  src: url('/fonts/YekanBakh-VF.ttf') format('truetype');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
 :root {
-  font-family: Vazirmatn, Tahoma, sans-serif;
+  font-family: 'Yekan Bakh', Tahoma, sans-serif;
   color: #102b44;
   background: #082f51;
   font-synthesis: none;
@@ -20,7 +20,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
-button, input, select, textarea { font: inherit; }
+button, input, select, textarea, option, optgroup { font: inherit; }
+input::file-selector-button { font: inherit; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button, a { touch-action: manipulation; }
 button { cursor: pointer; }
