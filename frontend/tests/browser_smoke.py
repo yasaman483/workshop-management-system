@@ -275,20 +275,47 @@ def api_errors_and_roles(page, notes):
     notes.append('Injected 503 fault verifies the frontend shows service failure and stays on login; this one fault response is simulated, other requests use original API routes.')
 
 
-def manager_registration(page, notes):
+def public_registration(page, notes):
     open_page(page, '/signup')
+    expect(page.locator('select[name=role], input[name=role]')).to_have_count(0)
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    page.screenshot(path=str(SHOTS / 'desktop-signup.png'), full_page=True)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.screenshot(path=str(SHOTS / 'signup.png'), full_page=True)
     phone = '09' + str(secrets.randbelow(900000000) + 100000000)
-    page.get_by_label('نام', exact=True).fill('مدیر')
-    page.get_by_label('نام خانوادگی', exact=True).fill('تعمیرگاه')
-    page.get_by_label('نوع حساب', exact=True).select_option('SHOP_MANAGER')
+    page.get_by_label('نام', exact=True).fill('کاربر')
+    page.get_by_label('نام خانوادگی', exact=True).fill('آزمایشی')
     page.get_by_label('شماره تلفن', exact=True).fill(phone)
     page.get_by_label('رمز عبور', exact=True).fill(PASSWORD)
     page.get_by_label('تکرار رمز عبور', exact=True).fill(PASSWORD)
     page.locator('input[name=terms]').check()
-    page.get_by_role('button', name='ایجاد حساب کاربری').click()
-    expect(page).to_have_url(BASE + '/manager')
+    with page.expect_request(lambda request: request.url.endswith('/auth/register') and request.method == 'POST') as registration:
+        page.get_by_role('button', name='ایجاد حساب کاربری').click()
+    assert set(registration.value.post_data_json) == {'first_name', 'last_name', 'phone', 'password'}
+    expect(page).to_have_url(BASE + '/customer')
     expect(page.locator('.dashboard')).to_be_visible()
-    notes.append('Manager registration posts SHOP_MANAGER, automatically logs in, loads /auth/me and opens /manager based on returned role.')
+    notes.append('Public signup exposes no role field, posts only name/phone/password, uses the backend default CUSTOMER role and opens the server-selected dashboard. Desktop and mobile signup screenshots updated.')
+
+
+def roles_without_labels(page, notes):
+    open_page(page, '/login')
+    expect(page.locator('select[name=role], input[name=role]')).to_have_count(0)
+    for role, path in [('CUSTOMER', 'customer'), ('SHOP_MANAGER', 'manager'), ('ADMIN', 'admin')]:
+        login_as(page, role)
+        for width, height in [(390, 844), (1440, 1000)]:
+            page.set_viewport_size({'width': width, 'height': height})
+            expect(page.locator('.dashboard-heading')).to_have_text('به مکامن خوش آمدید')
+            expect(page.locator('.dashboard-header')).not_to_contain_text('پنل')
+            expect(page.locator('.sidebar-heading p')).to_have_count(0)
+            expect(page.locator('.sidebar-account')).not_to_contain_text('پنل')
+            if width == 1440:
+                page.screenshot(path=str(SHOTS / f'desktop-{path}.png'), full_page=True)
+        expect(page).to_have_url(BASE + '/' + path)
+        if role == 'CUSTOMER':
+            open_page(page, '/admin')
+            expect(page).to_have_url(BASE + '/customer')
+        notes.append(f'{role}: login routes by server role; header/sidebar/account card contain no panel role labels on mobile and desktop.')
+    notes.append('Role authorization is unchanged; customer cannot access /admin. No selector was added to login or signup.')
 
 
 def account_isolation(page, notes):
@@ -378,10 +405,55 @@ def four_hour_schedule(page, notes):
     notes.append('20:00-24:00 boundary is accepted; intervals ending the next day are blocked; deleting a slot persists. Legacy 08:00-18:00 data is untouched until explicit resaving and then stored as four-hour slots.')
 
 
+def desktop_layouts(page, notes):
+    for width, height in [(1024, 768), (1280, 800), (1440, 1000), (1920, 1080)]:
+        page.set_viewport_size({'width': width, 'height': height})
+        for path in ['/login', '/signup', '/customer', '/manager', '/admin']:
+            if path in ['/customer', '/manager', '/admin']:
+                login_as(page, {'/customer': 'CUSTOMER', '/manager': 'SHOP_MANAGER', '/admin': 'ADMIN'}[path])
+            open_page(page, path)
+            expect(page.get_by_role('heading', level=1)).to_be_visible()
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'Horizontal overflow: {path} at {width}'
+            box = page.locator('.phone').bounding_box()
+            assert box['width'] >= min(width - 100, 1100), f'Desktop page still has a narrow phone frame: {path}'
+            logo = page.locator('.brand-mark img:visible').first
+            expect(logo).to_be_visible()
+            assert logo.evaluate('(el) => el.complete && el.naturalWidth > 0')
+            if path in ['/login', '/signup']:
+                form = page.locator('.auth-form').bounding_box()
+                promo = page.locator('.promo').bounding_box()
+                assert form['x'] > promo['x'] + promo['width'], 'Authentication columns overlap'
+                assert abs(form['y'] - promo['y']) < 350, 'Promo is still below the form on desktop'
+            else:
+                expect(page.locator('.sidebar-heading')).to_be_visible()
+                nav = page.locator('.bottom-nav').bounding_box()
+                content = page.locator('.dashboard-content').bounding_box()
+                assert nav['x'] >= content['x'] + content['width'] - 1, 'Sidebar is not on the right'
+                assert page.locator('.dashboard-content').evaluate('(el) => el.scrollWidth <= el.clientWidth'), f'Dashboard content overflow: {path}'
+            if width == 1440:
+                page.screenshot(path=str(SHOTS / f'desktop-{path[1:]}.png'), full_page=True)
+            notes.append(f'{path}: full desktop layout and original logo loaded without horizontal overflow at {width}x{height}.')
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    login_as(page)
+    page.get_by_role('button', name='رزرو نوبت', exact=True).first.click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    assert page.get_by_role('dialog').bounding_box()['width'] >= 500
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    page.get_by_role('button', name='جستجو', exact=True).click()
+    expect(page.get_by_role('dialog')).to_contain_text('تعمیرگاه نمونه مکامن')
+    close_modal(page)
+    import hashlib
+    logo = page.context.request.get(BASE + '/images/wrench-logo.png')
+    assert logo.status == 200
+    assert hashlib.sha256(logo.body()).digest() == hashlib.sha256(Path('public/images/wrench-logo.png').read_bytes()).digest()
+    notes.append('Desktop booking modal, sidebar search, Escape close and exact PNG asset delivery passed.')
+
+
 failures = 0
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel='chrome', headless=True)
-    for name, case in [('responsive-routes', responsive), ('authentication', authentication), ('customer-interactions', customer), ('manager-settings', manager), ('admin-panels', administration), ('api-errors-and-roles', api_errors_and_roles), ('manager-registration', manager_registration), ('account-isolation', account_isolation), ('four-hour-schedule', four_hour_schedule)]:
+    for name, case in [('responsive-routes', responsive), ('authentication', authentication), ('customer-interactions', customer), ('manager-settings', manager), ('admin-panels', administration), ('api-errors-and-roles', api_errors_and_roles), ('registration-default-role', public_registration), ('account-isolation', account_isolation), ('four-hour-schedule', four_hour_schedule), ('desktop-layouts', desktop_layouts), ('roles-without-labels', roles_without_labels)]:
         if len(sys.argv) > 2 and name not in sys.argv[2:]:
             continue
         context = browser.new_context(viewport={'width': 390, 'height': 844}, locale='fa-IR', timezone_id='Asia/Tehran')

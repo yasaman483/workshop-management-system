@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, normalizePath } from 'vite';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -6,7 +6,14 @@ export default defineConfig(({ mode }) => {
   const proxy = { '/auth': { target, changeOrigin: true } };
   return {
     esbuild: { jsx: 'automatic' },
-    server: { proxy },
+    server: {
+      proxy,
+      watch: {
+        usePolling: process.env.CHOKIDAR_USEPOLLING === 'true',
+        interval: 500,
+        ignored: ['.local', 'test-reports', 'tests', 'UI'].map(directory => `${normalizePath(process.cwd())}/${directory}/**`),
+      },
+    },
     preview: { proxy },
   };
 });

@@ -46,17 +46,23 @@ export default function Customer() {
   const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل' };
   return <Dashboard role="customer" active={['search', 'appointments', 'profile'].includes(modal) ? modal : 'home'} onAction={action}>
     <div className="customer">
+      <section className="customer-discovery">
       <h1 className="customer-intro">بهترین خدمات را برای خودروی خود پیدا کنید.</h1>
+      <p className="desktop-intro">تعمیرگاه مورد نظر را پیدا کنید و برای مراقبت از خودروی خود برنامه بریزید.</p>
       <form onSubmit={event => { event.preventDefault(); action('search'); }}>
         <div className="search-filters"><SelectField label="شهر" value={city} onChange={event => setCity(event.target.value)}><option value="">شهر</option>{['تهران', 'مشهد', 'اصفهان', 'شیراز'].map(item => <option key={item}>{item}</option>)}</SelectField><SelectField label="نوع خدمات" value={service} onChange={event => setService(event.target.value)}><option value="">نوع خدمات</option>{services.map(item => <option key={item}>{item}</option>)}</SelectField></div>
         <button className="primary search-submit" type="submit">جستجوی تعمیرگاه</button>
       </form>
+      </section>
+      <div className="customer-columns"><section>
       <SectionTitle>دسترسی سریع</SectionTitle>
       <div className="quick-grid"><QuickAction icon="calendar" onClick={() => { setBookingError(''); action('book'); }}>رزرو نوبت</QuickAction><QuickAction icon="car" onClick={() => action('cars')}>خودروهای من</QuickAction><QuickAction icon="calendar" onClick={() => action('appointments')}>نوبت‌های من</QuickAction><QuickAction icon="document" onClick={() => action('history')}>سوابق خدمات</QuickAction></div>
+      </section><section>
       <SectionTitle>نوبت‌های پیش رو</SectionTitle>
       <article className="card appointment-preview"><div className="appointment-top"><h3>{next ? next.service : 'هنوز نوبتی ثبت نکرده‌اید'}</h3><span className="tag">{next ? 'ثبت‌شده' : 'بدون نوبت'}</span></div><div className="appointment-bottom"><p>{next ? new Date(`${next.date}T${next.time}`).toLocaleDateString('fa-IR', { month: 'long', day: 'numeric' }) + ' · ' + next.time : 'برای بررسی اولیه خودرو نوبت بگیرید.'}</p><button className="text-button" onClick={() => action(next ? 'appointments' : 'book')}>{next ? 'مشاهده نوبت' : 'رزرو نوبت'}</button></div></article>
       <SectionTitle>تعمیرگاه‌های پیشنهادی</SectionTitle>
       <article className="card recommendation"><div className="recommendation-art"><Icon name="wrench" /></div><div className="recommendation-copy"><h3>تعمیرگاه‌های نزدیک شما</h3><p>جستجو بر اساس شهر و نوع خدمت</p><button className="primary" onClick={() => action('search')}>مشاهده و رزرو</button></div></article>
+      </section></div>
     </div>
     {modal && <Modal title={titles[modal]} onClose={() => setModal(null)}>
       {modal === 'search' && <><form className="form-stack" onSubmit={event => event.preventDefault()}><label>نام تعمیرگاه یا خدمت<input value={query} onChange={event => setQuery(event.target.value)} placeholder="جستجو..." /></label></form><div className="panel-list">{found ? <article className="panel-item"><h3>{workshop.name}</h3><p>{workshop.address}</p><p>{service || workshop.services.join('، ')}</p><button className="primary" onClick={() => { setBookingError(''); setModal('book'); }}>رزرو نوبت</button></article> : <Empty icon="search">تعمیرگاهی با این مشخصات پیدا نشد.</Empty>}</div></>}

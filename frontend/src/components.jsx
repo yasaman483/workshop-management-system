@@ -27,7 +27,12 @@ const paths = {
 };
 
 export function Icon({ name, className = '' }) {
+  if (name === 'wrench') return <img aria-hidden="true" className={`icon wrench-icon ${className}`} src="/images/wrench-logo.png" alt="" />;
   return <svg aria-hidden="true" className={`icon ${className}`} viewBox="0 0 24 24" fill={name === 'home' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.document}</svg>;
+}
+
+export function Brand() {
+  return <span className="brand-lockup"><span className="brand-mark"><img src="/images/wrench-logo.png" alt="" /></span><span>مکامن</span></span>;
 }
 
 export function SectionTitle({ children, action }) {
@@ -70,6 +75,7 @@ export function useStoredState(key, initial) {
 }
 
 export function Dashboard({ role, active = 'home', onAction, children }) {
+  const { user } = useSession();
   const admin = role === 'admin';
   const tabs = admin
     ? [['home', 'grid', 'داشبورد'], ['users', 'users', 'کاربران'], ['workshops', 'store', 'تعمیرگاه‌ها'], ['management', 'settings', 'مدیریت']]
@@ -78,12 +84,17 @@ export function Dashboard({ role, active = 'home', onAction, children }) {
       : [['home', 'home', 'خانه'], ['search', 'search', 'جستجو'], ['appointments', 'calendar', 'نوبت‌ها'], ['profile', 'user', 'پروفایل']];
   return <main className={`phone dashboard ${role}`}>
     <header className="dashboard-header">
-      <a className="brand" href={`/${role}`} aria-label="مکامن، خانه">مکامن</a>
+      <a className="brand" href={`/${role}`} aria-label="مکامن، خانه"><Brand /></a>
+      <div className="dashboard-heading"><strong>به مکامن خوش آمدید</strong></div>
       {!admin && <form className="header-search" onSubmit={event => { event.preventDefault(); onAction('search', new FormData(event.currentTarget).get('query')); }}><Icon name="search" /><input name="query" aria-label="جستجو" placeholder={role === 'customer' ? 'جستجوی تعمیرگاه یا خدمات...' : 'جستجو...'} /></form>}
       <button className="icon-button" aria-label="اعلان‌ها" onClick={() => onAction('notifications')}><Icon name="bell" /></button>
       <button className="icon-button" aria-label={admin ? 'حساب مدیر' : 'پروفایل'} onClick={() => onAction('profile')}><Icon name={admin ? 'shield' : 'user'} /></button>
     </header>
     <div className="dashboard-content">{children}</div>
-    <nav className="bottom-nav" aria-label="منوی اصلی">{tabs.map(([id, icon, label]) => <button key={id} onClick={() => onAction(id)} aria-current={active === id ? 'page' : undefined}><Icon name={icon} /><span>{label}</span></button>)}</nav>
+    <nav className="bottom-nav" aria-label="منوی اصلی">
+      <div className="sidebar-heading"><a className="brand" href={`/${role}`}><Brand /></a></div>
+      <div className="nav-items">{tabs.map(([id, icon, label]) => <button key={id} onClick={() => onAction(id)} aria-current={active === id ? 'page' : undefined}><Icon name={icon} /><span>{label}</span></button>)}</div>
+      <div className="sidebar-account"><span className="icon-circle"><Icon name="user" /></span><strong>{user.first_name} {user.last_name}</strong><button onClick={() => onAction('profile')}>مشاهده حساب کاربری</button></div>
+    </nav>
   </main>;
 }
