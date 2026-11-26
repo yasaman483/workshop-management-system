@@ -5,6 +5,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.db.session import engine
 from app.modules.auth.router import router as auth_router
+from app.modules.workshops.router import router as workshop_router
 
 app = FastAPI(
     title="Workshop Management API",
@@ -21,6 +22,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(workshop_router)
 
 
 @app.get("/")
