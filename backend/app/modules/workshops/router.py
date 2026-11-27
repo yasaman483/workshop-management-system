@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.modules.auth.dependencies import require_role
 from app.modules.auth.models import User, UserRole
+from datetime import date
 
 from . import service
 from .models import City, Specialty, Workshop, WorkshopImage, WorkshopSpecialty, WorkshopWorkingDay
@@ -16,7 +17,7 @@ from .photos import clean_photo
 from .schemas import CityOut, ImageInfo, SpecialtyOut, WorkshopCreate, WorkshopHolidayOut, \
       WorkshopOut, WorkshopPatch, WeeklyScheduleOut, WeeklyScheduleUpdate, \
       TimeSlotGenerationRequest, TimeSlotGenerationResult, WorkshopHolidayCreate, \
-      WorkingDayOut
+      WorkingDayOut, PublicSlotAvailability
 from .storage import discard_photo, file_response, save_photo
 
 router = APIRouter(prefix='/workshops', tags=['workshops'])
@@ -325,3 +326,27 @@ def remove_holiday(
         holiday_id=holiday_id,
     )
     return Response(status_code=204)
+
+@router.get(
+    '/{workshop_id}/availability',
+    response_model=list[PublicSlotAvailability],
+)
+def read_public_availability(
+    workshop_id: int,
+    db: DB,
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+):
+    """Return public open and full slots for a workshop within a date range."""
+    if to_date < from_date:
+        raise HTTPException(422, 'to_date must be on or after from_date')
+
+    if (to_date - from_date).days > 30:
+        raise HTTPException(422, 'The requested date range cannot exceed 31 days')
+
+    return service.list_public_slot_availability(
+        db=db,
+        shop_id=workshop_id,
+        from_date=from_date,
+        to_date=to_date,
+    )

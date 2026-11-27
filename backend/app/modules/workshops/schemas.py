@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from datetime import date, datetime, time, timedelta
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
@@ -253,3 +253,12 @@ class TimeSlotGenerationResult(BaseModel):
     from_date: date
     to_date: date
     created_count: int
+
+class PublicSlotAvailability(BaseModel):
+    """Represent a public appointment slot without exposing booking counts."""
+
+    slot_id: int
+    slot_date: date
+    start_time: time
+    end_time: time
+    availability: Literal['OPEN', 'FULL']

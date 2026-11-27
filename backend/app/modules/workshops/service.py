@@ -9,6 +9,7 @@ directly from the map.
 import json
 import os
 import time as time_module
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from urllib import request as url_request
 from urllib.error import HTTPError, URLError
@@ -264,3 +265,43 @@ def delete_holiday(db: Session, shop_id: int, holiday_id: int) -> None:
     except Exception:
         db.rollback()
         raise
+
+def list_public_slot_availability(
+    db: Session,
+    shop_id: int,
+    from_date: date,
+    to_date: date,
+) -> list[dict]:
+    """Return public slot availability without exposing booking counts."""
+    statement = text(
+        """
+        SELECT
+            availability.slot_id,
+            availability.slot_date,
+            availability.start_time,
+            availability.end_time,
+            CASE
+                WHEN availability.remaining_capacity > 0 THEN 'OPEN'
+                ELSE 'FULL'
+            END AS availability
+        FROM v_slot_availability AS availability
+        JOIN workshop AS shop
+            ON shop.id = availability.shop_id
+        WHERE availability.shop_id = :shop_id
+          AND shop.is_active IS TRUE
+          AND availability.slot_date BETWEEN :from_date AND :to_date
+          AND availability.status = 'OPEN'
+        ORDER BY availability.slot_date, availability.start_time
+        """
+    )
+
+    rows = db.execute(
+        statement,
+        {
+            'shop_id': shop_id,
+            'from_date': from_date,
+            'to_date': to_date,
+        },
+    ).mappings().all()
+
+    return [dict(row) for row in rows]
