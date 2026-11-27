@@ -1,9 +1,12 @@
-from datetime import datetime
+from datetime import datetime, date 
+import enum
 from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
+    Enum as SAEnum,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -12,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     Time,
+    UniqueConstraint,
     func,
     text,
 )
@@ -158,6 +162,7 @@ class WorkshopWorkingDay(Base):
         cascade='all, delete-orphan',
         foreign_keys='[WorkshopSlotTemplate.shop_id, WorkshopSlotTemplate.weekday]',
         viewonly=True,
+        order_by='WorkshopSlotTemplate.start_time',
     )
 
 
@@ -187,4 +192,73 @@ class WorkshopSlotTemplate(Base):
         back_populates='slot_templates',
         foreign_keys='[WorkshopSlotTemplate.shop_id, WorkshopSlotTemplate.weekday]',
         viewonly=True,
+    )
+
+
+class SlotStatus(str, enum.Enum):
+    """Represent whether a generated calendar slot can accept bookings."""
+
+    OPEN = 'OPEN'
+    BLOCKED = 'BLOCKED'
+
+
+class WorkshopHoliday(Base):
+    """Represent a date when a workshop is closed."""
+
+    __tablename__ = 'workshop_holiday'
+    __table_args__ = (
+        UniqueConstraint('shop_id', 'holiday_date', name='uq_holiday'),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(
+        BigIntPK,
+        ForeignKey('workshop.id', ondelete='CASCADE'),
+    )
+    holiday_date: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class TimeSlot(Base):
+    """Represent a dated appointment slot generated from a weekly template."""
+
+    __tablename__ = 'time_slot'
+    __table_args__ = (
+        UniqueConstraint('id', 'shop_id', name='uq_slot_id_shop'),
+        UniqueConstraint(
+            'shop_id',
+            'slot_date',
+            'start_time',
+            name='uq_slot_shop_start',
+        ),
+        CheckConstraint(
+            "end_time - start_time = INTERVAL '4 hours'",
+            name='ck_slot_4h',
+        ),
+        CheckConstraint('capacity > 0', name='ck_slot_capacity'),
+        CheckConstraint(
+            "status = 'BLOCKED' OR blocked_reason IS NULL",
+            name='ck_slot_blocked_reason',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigIntPK, ForeignKey('workshop.id'))
+    template_id: Mapped[int | None] = mapped_column(
+        BigIntPK,
+        ForeignKey('workshop_slot_template.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+    slot_date: Mapped[date] = mapped_column(Date)
+    start_time: Mapped[datetime.time] = mapped_column(Time)
+    end_time: Mapped[datetime.time] = mapped_column(Time)
+    capacity: Mapped[int] = mapped_column(SmallInteger)
+    status: Mapped[SlotStatus] = mapped_column(
+        SAEnum(SlotStatus, name='slot_status'),
+        default=SlotStatus.OPEN,
+    )
+    blocked_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime,
+        server_default=func.now(),
     )

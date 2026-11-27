@@ -11,9 +11,12 @@ from app.modules.auth.dependencies import require_role
 from app.modules.auth.models import User, UserRole
 
 from . import service
-from .models import City, Specialty, Workshop, WorkshopImage, WorkshopSpecialty
+from .models import City, Specialty, Workshop, WorkshopImage, WorkshopSpecialty, WorkshopWorkingDay
 from .photos import clean_photo
-from .schemas import CityOut, ImageInfo, SpecialtyOut, WorkshopCreate, WorkshopOut, WorkshopPatch
+from .schemas import CityOut, ImageInfo, SpecialtyOut, WorkshopCreate, WorkshopHolidayOut, \
+      WorkshopOut, WorkshopPatch, WeeklyScheduleOut, WeeklyScheduleUpdate, \
+      TimeSlotGenerationRequest, TimeSlotGenerationResult, WorkshopHolidayCreate, \
+      WorkingDayOut
 from .storage import discard_photo, file_response, save_photo
 
 router = APIRouter(prefix='/workshops', tags=['workshops'])
@@ -230,4 +233,95 @@ def delete_photo(image_id: int, shop: Owned, db: DB):
     db.commit()
     discard_photo(path)
     db.expire(shop, ['images'])
+    return Response(status_code=204)
+
+
+@router.get('/{workshop_id}/schedule', response_model=WeeklyScheduleOut)
+def read_schedule(shop: Owned, db: DB):
+    """Return the recurring weekly schedule to the workshop's manager."""
+    statement = (
+        select(WorkshopWorkingDay)
+        .where(WorkshopWorkingDay.shop_id == shop.id)
+        .options(selectinload(WorkshopWorkingDay.slot_templates))
+        .order_by(WorkshopWorkingDay.weekday)
+    )
+    days = db.scalars(statement).all()
+    return {'days': days}
+
+@router.put('/{workshop_id}/schedule', response_model=WeeklyScheduleOut)
+def update_schedule(
+    payload: WeeklyScheduleUpdate,
+    shop: Owned,
+    db: DB,
+):
+    """Replace the workshop's recurring weekly schedule."""
+    days = service.replace_weekly_schedule(
+        db=db,
+        shop_id=shop.id,
+        payload=payload,
+    )
+    return {'days': days}
+
+@router.post('/{workshop_id}/slots/generate', response_model=TimeSlotGenerationResult)
+def generate_slots(
+    payload: TimeSlotGenerationRequest,
+    shop: Owned,
+    db: DB,
+):
+    """Generate calendar slots for the workshop within the requested date range."""
+    created_count = service.generate_time_slots(
+        db=db,
+        shop_id=shop.id,
+        payload=payload,
+    )
+    return TimeSlotGenerationResult(
+        from_date=payload.from_date,
+        to_date=payload.to_date,
+        created_count=created_count,
+    )
+
+
+@router.post(
+    '/{workshop_id}/holidays',
+    response_model=WorkshopHolidayOut,
+    status_code=201,
+)
+def create_holiday(
+    payload: WorkshopHolidayCreate,
+    shop: Owned,
+    db: DB,
+):
+    """Create a holiday for the workshop."""
+    return service.create_holiday(
+        db=db,
+        shop_id=shop.id,
+        payload=payload,
+    )
+
+
+@router.get(
+    '/{workshop_id}/holidays',
+    response_model=list[WorkshopHolidayOut],
+)
+def read_holidays(shop: Owned, db: DB):
+    """List the workshop's holidays for its manager."""
+    return service.list_holidays(db=db, shop_id=shop.id)
+
+
+@router.delete(
+    '/{workshop_id}/holidays/{holiday_id}',
+    status_code=204,
+    response_class=Response,
+)
+def remove_holiday(
+    holiday_id: int,
+    shop: Owned,
+    db: DB,
+):
+    """Delete a holiday and reopen its generated calendar slots."""
+    service.delete_holiday(
+        db=db,
+        shop_id=shop.id,
+        holiday_id=holiday_id,
+    )
     return Response(status_code=204)

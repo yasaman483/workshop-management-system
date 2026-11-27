@@ -1,5 +1,6 @@
 from decimal import Decimal
 from typing import Annotated
+from datetime import date, datetime, time, timedelta
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
@@ -114,3 +115,141 @@ class WorkshopOut(BaseModel):
     is_active: bool
     specialty_ids: list[int]
     images: list[ImageInfo]
+
+
+class SlotTemplateInput(BaseModel):
+    """Validate one recurring four-hour appointment slot."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    start_time: time
+    end_time: time
+    capacity: int = Field(gt=0, le=32767)
+
+    @model_validator(mode='after')
+    
+    def validate_duration(self):
+        """Reject slots that are not exactly four hours long."""
+        start = datetime.combine(date.min, self.start_time)
+        end = datetime.combine(date.min, self.end_time)
+        if end - start != timedelta(hours=4):
+            raise ValueError('Each slot must be exactly four hours')
+        return self
+
+
+class WorkingDayInput(BaseModel):
+    """Validate one workshop weekday and its appointment slots."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    weekday: int = Field(ge=0, le=6)
+    open_time: time
+    close_time: time
+    slots: list[SlotTemplateInput] = Field(default_factory=list)
+
+    @model_validator(mode='after')
+    def validate_working_day(self):
+        """Ensure working hours are valid and slots fit without overlapping."""
+        if self.close_time <= self.open_time:
+            raise ValueError('Closing time must be after opening time')
+
+        ordered_slots = sorted(self.slots, key=lambda slot: slot.start_time)
+
+        for slot in ordered_slots:
+            if slot.start_time < self.open_time or slot.end_time > self.close_time:
+                raise ValueError('Each slot must be within working hours')
+
+        for previous, current in zip(ordered_slots, ordered_slots[1:]):
+            if current.start_time < previous.end_time:
+                raise ValueError('Slots must not overlap')
+
+        return self
+
+
+class WeeklyScheduleUpdate(BaseModel):
+    """Validate a full weekly schedule submitted by a workshop manager."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    days: list[WorkingDayInput] = Field(max_length=7)
+
+    @model_validator(mode='after')
+    def validate_unique_weekdays(self):
+        """Reject schedules that include the same weekday more than once."""
+        weekdays = [day.weekday for day in self.days]
+        if len(weekdays) != len(set(weekdays)):
+            raise ValueError('A weekday can appear only once')
+        return self
+
+
+class SlotTemplateOut(BaseModel):
+    """Represent a saved recurring appointment slot in an API response."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    start_time: time
+    end_time: time
+    capacity: int
+    is_active: bool
+
+
+class WorkingDayOut(BaseModel):
+    """Represent a saved working day and its recurring appointment slots."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    weekday: int
+    open_time: time
+    close_time: time
+    slots: list[SlotTemplateOut] = Field(validation_alias='slot_templates')
+
+
+class WeeklyScheduleOut(BaseModel):
+    """Represent the workshop's complete weekly schedule in an API response."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    days: list[WorkingDayOut]
+
+class WorkshopHolidayCreate(BaseModel):
+    """Validate a workshop holiday submitted by its manager."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    holiday_date: date
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class WorkshopHolidayOut(BaseModel):
+    """Represent a saved workshop holiday in an API response."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    holiday_date: date
+    reason: str | None
+
+
+class TimeSlotGenerationRequest(BaseModel):
+    """Validate the inclusive date range for generating calendar slots."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    from_date: date
+    to_date: date
+
+    @model_validator(mode='after')
+    def validate_date_range(self):
+        """Reject a date range that ends before it starts."""
+        if self.to_date < self.from_date:
+            raise ValueError('to_date must be on or after from_date')
+        return self
+
+
+class TimeSlotGenerationResult(BaseModel):
+    """Report the number of calendar slots created for a date range."""
+
+    from_date: date
+    to_date: date
+    created_count: int
