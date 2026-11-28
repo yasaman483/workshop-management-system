@@ -29,6 +29,8 @@ SpecialtyIds = Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=50)
 
 
 class WorkshopCreate(BaseModel):
+    """Payload for registering a new workshop."""
+
     model_config = ConfigDict(extra='forbid')
     name: Name
     phone: Phone
@@ -48,6 +50,8 @@ class WorkshopCreate(BaseModel):
 
 
 class WorkshopPatch(BaseModel):
+    """Payload for partially updating an existing workshop."""
+
     model_config = ConfigDict(extra='forbid')
     name: Name | None = None
     phone: Phone | None = None
@@ -75,12 +79,16 @@ class WorkshopPatch(BaseModel):
 
 
 class ManagerName(BaseModel):
+    """Public display name of a workshop's manager."""
+
     model_config = ConfigDict(from_attributes=True)
     first_name: str
     last_name: str
 
 
 class ImageInfo(BaseModel):
+    """Metadata and content URL for a workshop image."""
+
     model_config = ConfigDict(from_attributes=True)
     id: int
     url: str
@@ -89,18 +97,24 @@ class ImageInfo(BaseModel):
 
 
 class CityOut(BaseModel):
+    """Reference city entry returned to clients."""
+
     model_config = ConfigDict(from_attributes=True)
     id: int
     name: str
 
 
 class SpecialtyOut(BaseModel):
+    """Active specialty entry returned to clients."""
+
     model_config = ConfigDict(from_attributes=True)
     id: int
     name: str
 
 
 class WorkshopOut(BaseModel):
+    """Full public and manager representation of a workshop."""
+
     model_config = ConfigDict(from_attributes=True)
     id: int
     owner: ManagerName

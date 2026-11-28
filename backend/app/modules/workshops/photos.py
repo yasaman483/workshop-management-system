@@ -7,6 +7,7 @@ MAX_PIXELS = 16_000_000
 
 
 def clean_photo(file: UploadFile) -> bytes:
+    """Validate, EXIF-transpose, downscale, strip metadata, and encode an uploaded photo as JPEG."""
     raw = file.file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, 'Maximum upload size is 5 MiB')

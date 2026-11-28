@@ -66,6 +66,7 @@ def _coordinates(payload: WorkshopCreate, city_name: str) -> tuple:
 
 @router.post('', response_model=WorkshopOut, status_code=201)
 def create_workshop(payload: WorkshopCreate, manager: Manager, db: DB):
+    """Register a new workshop owned by the authenticated shop manager."""
     city = service.city_name(db, payload.city_id)
     latitude, longitude = _coordinates(payload, city)
     shop = Workshop(
@@ -83,11 +84,13 @@ def create_workshop(payload: WorkshopCreate, manager: Manager, db: DB):
 
 @router.get('/cities', response_model=list[CityOut])
 def list_cities(db: DB):
+    """Return all available cities ordered by ID."""
     return db.scalars(select(City).order_by(City.id)).all()
 
 
 @router.get('/specialties', response_model=list[SpecialtyOut])
 def list_specialties(db: DB):
+    """Return all active workshop specialties ordered by ID."""
     return db.scalars(
         select(Specialty).where(Specialty.is_active.is_(True)).order_by(Specialty.id)
     ).all()
@@ -95,6 +98,7 @@ def list_specialties(db: DB):
 
 @router.get('/mine', response_model=list[WorkshopOut])
 def list_my_workshops(manager: Manager, db: DB):
+    """Return all workshops managed by the authenticated shop manager."""
     stmt = _workshop_query().where(Workshop.manager_id == manager.id).order_by(Workshop.id)
     return db.scalars(stmt).all()
 
@@ -110,6 +114,7 @@ def list_workshops(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ):
+    """List active workshops with optional name search, multi-city/specialty filters, sorting, and pagination."""
     stmt = _workshop_query().where(Workshop.is_active.is_(True))
     if q is not None:
         stmt = stmt.where(Workshop.name.ilike(f'%{q.strip()}%'))
@@ -130,6 +135,7 @@ def list_workshops(
 
 @router.get('/{workshop_id}', response_model=WorkshopOut)
 def read_workshop(workshop_id: int, db: DB):
+    """Return public details for a single workshop by ID."""
     shop = db.scalar(_workshop_query().where(Workshop.id == workshop_id))
     if shop is None:
         raise HTTPException(404, 'Workshop not found')
@@ -138,6 +144,7 @@ def read_workshop(workshop_id: int, db: DB):
 
 @router.patch('/{workshop_id}', response_model=WorkshopOut)
 def edit_workshop(payload: WorkshopPatch, shop: Owned, db: DB):
+    """Partially update an owned workshop's details, specialties, or map location."""
     updates = payload.model_dump(exclude_unset=True)
     validated_city = service.city_name(db, updates['city_id']) if 'city_id' in updates else None
     location_changed = 'address' in updates or 'city_id' in updates
@@ -156,6 +163,7 @@ def edit_workshop(payload: WorkshopPatch, shop: Owned, db: DB):
 
 @router.post('/{workshop_id}/images', response_model=ImageInfo, status_code=201)
 def upload_photo(shop: Owned, db: DB, file: UploadFile = File(...)):
+    """Upload, sanitize, and attach a new photo to an owned workshop."""
     count = db.scalar(select(func.count(WorkshopImage.id)).where(WorkshopImage.shop_id == shop.id))
     if count >= settings.MAX_WORKSHOP_IMAGES:
         raise HTTPException(409, f'At most {settings.MAX_WORKSHOP_IMAGES} photos per workshop')
@@ -190,6 +198,7 @@ def upload_photo(shop: Owned, db: DB, file: UploadFile = File(...)):
 
 @router.get('/{workshop_id}/images/{image_id}/content', responses={200: {'content': {'image/jpeg': {}}}}, response_class=Response)
 def read_photo(workshop_id: int, image_id: int, db: DB):
+    """Stream the JPEG binary content of a workshop photo."""
     path = db.scalar(
         select(WorkshopImage.file_path).where(
             WorkshopImage.shop_id == workshop_id, WorkshopImage.id == image_id
@@ -202,6 +211,7 @@ def read_photo(workshop_id: int, image_id: int, db: DB):
 
 @router.put('/{workshop_id}/images/{image_id}/cover', response_model=WorkshopOut)
 def set_cover(image_id: int, shop: Owned, db: DB):
+    """Set the specified photo as the cover image of an owned workshop."""
     target = db.scalar(select(WorkshopImage).where(WorkshopImage.shop_id == shop.id, WorkshopImage.id == image_id))
     if target is None:
         raise HTTPException(404, 'Image not found')
@@ -216,6 +226,7 @@ def set_cover(image_id: int, shop: Owned, db: DB):
 
 @router.delete('/{workshop_id}/images/{image_id}', status_code=204, response_class=Response)
 def delete_photo(image_id: int, shop: Owned, db: DB):
+    """Delete a workshop photo and promote the next photo to cover if needed."""
     photo = db.scalar(select(WorkshopImage).where(WorkshopImage.shop_id == shop.id, WorkshopImage.id == image_id))
     if photo is None:
         raise HTTPException(404, 'Image not found')
