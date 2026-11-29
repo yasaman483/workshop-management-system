@@ -43,7 +43,7 @@ export function QuickAction({ icon, children, onClick }) {
   return <button className="card quick-action" onClick={onClick}><span className="icon-circle"><Icon name={icon} /></span><span>{children}</span></button>;
 }
 
-export function Modal({ title, children, onClose }) {
+export function Modal({ title, children, onClose, className = '' }) {
   const ref = useRef(null);
   const titleId = useId();
   useEffect(() => {
@@ -52,7 +52,7 @@ export function Modal({ title, children, onClose }) {
     dialog.showModal();
     return () => { dialog.close(); previous?.focus(); };
   }, []);
-  return <dialog className="modal" ref={ref} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === ref.current) onClose(); }}>
+  return <dialog className={`modal ${className}`} ref={ref} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === ref.current) onClose(); }}>
     <div className="modal-heading"><h2 id={titleId}>{title}</h2><button type="button" className="icon-button" aria-label="بستن" onClick={onClose}><Icon name="close" /></button></div>
     {children}
   </dialog>;

@@ -12,7 +12,7 @@ function Promo({ compact }) {
 }
 
 export default function Auth({ signup, navigate }) {
-  const { login, loading } = useSession();
+  const { login, logout, loading } = useSession();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [registered, setRegistered] = useState(false);
@@ -50,6 +50,12 @@ export default function Auth({ signup, navigate }) {
         accountCreated = true;
       }
       const profile = await login(phone, data.password);
+      if (!signup && profile.role !== 'ADMIN' && profile.role !== data.role) {
+        try { await logout(); } catch { /* Keep the role mismatch visible if logout is unavailable. */ }
+        throw new Error(profile.role === 'SHOP_MANAGER'
+          ? 'این حساب مدیر تعمیرگاه است؛ گزینهٔ مدیر تعمیرگاه را انتخاب کنید.'
+          : 'این حساب مالک خودرو است؛ گزینهٔ مالک خودرو را انتخاب کنید.');
+      }
       try {
         if (data.remember) localStorage.setItem('makamen.remembered', phone);
         else localStorage.removeItem('makamen.remembered');
@@ -66,6 +72,7 @@ export default function Auth({ signup, navigate }) {
     <form className="auth-form" onSubmit={submit}>
       {signup && <div className="name-fields"><input name="firstName" aria-label="نام" placeholder="نام" autoComplete="given-name" required maxLength={60} /><input name="lastName" aria-label="نام خانوادگی" placeholder="نام خانوادگی" autoComplete="family-name" required maxLength={60} /></div>}
       <input name="phone" type="tel" inputMode="tel" aria-label="شماره تلفن" placeholder="شماره تلفن" autoComplete={signup ? 'tel' : 'username'} defaultValue={signup ? '' : remembered} required maxLength={11} />
+      {!signup && <select name="role" aria-label="نوع حساب" defaultValue="CUSTOMER"><option value="CUSTOMER">مالک خودرو</option><option value="SHOP_MANAGER">مدیر تعمیرگاه</option></select>}
       <input name="password" type="password" aria-label="رمز عبور" placeholder="رمز عبور" autoComplete={signup ? 'new-password' : 'current-password'} required minLength={signup ? 8 : 1} maxLength={64} />
       {signup && <input name="confirmPassword" type="password" aria-label="تکرار رمز عبور" placeholder="تکرار رمز عبور" autoComplete="new-password" required minLength={8} maxLength={64} />}
       <div className="auth-options">
