@@ -1,13 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.admin.dependencies import require_admin
-from app.modules.admin.schemas import AdminCreate, AdminProfile
+from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse)
 from app.modules.auth import service as auth_service
 from app.modules.auth.exceptions import PhoneAlreadyExistsError
-from app.modules.auth.models import User
+from app.modules.auth.models import User, UserRole
 from app.modules.auth.schemas import UserResponse
+
+from app.modules.admin import repository
 
 router = APIRouter(
     prefix="/admin",
@@ -34,3 +36,33 @@ def create_admin(data: AdminCreate, db: Session = Depends(get_db)):
             status_code=status.HTTP_409_CONFLICT,
             detail="Phone number is already registered",
         ) from None
+
+
+@router.get("/users", response_model=UserListResponse)
+def read_users(
+    role: UserRole | None = None,
+    is_active: bool | None = None,
+    search: str | None = Query(None, max_length=100),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    items, total = repository.list_users(
+        db,
+        role=role,
+        is_active=is_active,
+        search=search,
+        page=page,
+        page_size=page_size,
+    )
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/users/{user_id}", response_model=AdminUserDetail)
+def read_user(user_id: int, db: Session = Depends(get_db)):
+    user = repository.get_user(db, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+    return user
