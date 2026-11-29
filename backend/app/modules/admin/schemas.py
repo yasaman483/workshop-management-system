@@ -1,7 +1,11 @@
 from pydantic import BaseModel, ConfigDict
 
 from app.modules.auth.models import UserRole
+from app.modules.auth.schemas import UserBase
 
+
+class AdminCreate(UserBase):
+    pass
 
 class AdminProfile(BaseModel):
     model_config = ConfigDict(from_attributes=True)
