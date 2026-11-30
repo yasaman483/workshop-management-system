@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
 import Auth from './Auth.tsx'
 import WorkshopMap from './WorkshopMap'
 import {
@@ -60,6 +60,7 @@ function formatDate(value: string) {
 
 function App({ embedded = false }: { embedded?: boolean }) {
   const [user, setUser] = useState<AuthUser | null>(null)
+  const [accountOpen, setAccountOpen] = useState(false)
   const [routePath, setRoutePath] = useState(
     () => window.location.pathname.replace(/\/$/, '') || '/',
   )
@@ -239,8 +240,23 @@ function App({ embedded = false }: { embedded?: boolean }) {
       setPosition(null)
       setDays([])
       setHolidays([])
-      navigate('/login')
+      setAccountOpen(false)
+      if (embedded && window.top) {
+        window.top.location.assign('/login')
+      } else {
+        navigate('/login')
+      }
     })
+  }
+
+  function navigateSection(event: MouseEvent<HTMLElement>) {
+    const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]')
+    if (!link) return
+    const target = document.getElementById(link.hash.slice(1))
+    if (!target) return
+    event.preventDefault()
+    window.history.replaceState({}, '', link.hash)
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
   function updateForm<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -385,13 +401,26 @@ function App({ embedded = false }: { embedded?: boolean }) {
         <button className="top-icon" aria-label="اعلان‌ها">
           ♧
         </button>
-        <button className="avatar" aria-label="حساب کاربری">
+        <button
+          className="avatar"
+          type="button"
+          aria-label="حساب کاربری"
+          aria-expanded={accountOpen}
+          aria-controls="workshop-account-menu"
+          onClick={() => setAccountOpen((open) => !open)}
+        >
           {(user?.first_name ?? 'م').charAt(0)}
         </button>
+        {accountOpen && (
+          <div className="account-menu" id="workshop-account-menu" role="group" aria-label="حساب کاربری">
+            <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
+            {user && <button type="button" className="quiet" onClick={() => void handleLogout()}>خروج از حساب</button>}
+          </div>
+        )}
       </header>
       <aside className="sidebar" aria-label="منوی مدیریت تعمیرگاه">
         <div className="side-caption">مدیریت تعمیرگاه</div>
-        <nav className="nav">
+        <nav className="nav" onClick={navigateSection}>
           <a className="active" href="#dashboard">
             <b>▦</b>نمای کلی
           </a>
@@ -412,7 +441,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           </a>
         </nav>
         <div className="side-caption">فهرست عمومی</div>
-        <nav className="nav">
+        <nav className="nav" onClick={navigateSection}>
           <a href="#directory">
             <b>⌕</b>همهٔ تعمیرگاه‌ها
           </a>
@@ -427,7 +456,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <span className="avatar">{(user?.first_name ?? 'م').charAt(0)}</span>
           <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
           <small>مدیریت چند شعبه</small>
-          {user && !embedded && (
+          {user && (
             <button
               type="button"
               className="quiet"
