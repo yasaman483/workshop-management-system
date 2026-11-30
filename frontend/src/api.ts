@@ -57,6 +57,19 @@ export interface WorkingDay {
   slots: SlotTemplate[]
 }
 
+export interface SlotTemplateInput {
+  start_time: string
+  end_time: string
+  capacity: number
+}
+
+export interface ScheduleDayInput {
+  weekday: number
+  open_time: string
+  close_time: string
+  slots: SlotTemplateInput[]
+}
+
 export interface Holiday {
   id: number
   holiday_date: string
@@ -83,11 +96,15 @@ export class ApiError extends Error {
 let accessToken: string | null = null
 let refreshRequest: Promise<void> | null = null
 
-function normalizePhone(value: string): string {
+export function normalizePhone(value: string): string {
   return value
     .trim()
     .replace(/[۰-۹٠-٩]/g, (digit) => String(digit.charCodeAt(0) - (digit >= '۰' ? 1776 : 1632)))
     .replace(/^\+98/, '0')
+}
+
+export function rolePath(role: UserRole): string {
+  return { CUSTOMER: '/customer', SHOP_MANAGER: '/manager', ADMIN: '/admin' }[role]
 }
 
 function errorMessage(status: number, body?: unknown): string {
@@ -167,6 +184,8 @@ export const api = {
     accessToken = data.access_token
     return api.me()
   },
+  register: (data: { first_name: string; last_name: string; phone: string; password: string }) =>
+    request<AuthUser>('/auth/register', { method: 'POST', body: data }),
   me: () => request<AuthUser>('/auth/me', { authenticated: true }),
   refresh() {
     if (!refreshRequest) {
@@ -218,7 +237,7 @@ export const api = {
     }),
   schedule: (id: number) =>
     request<{ days: WorkingDay[] }>(`/workshops/${id}/schedule`, { authenticated: true }),
-  saveSchedule: (id: number, days: WorkingDay[]) =>
+  saveSchedule: (id: number, days: ScheduleDayInput[]) =>
     request<{ days: WorkingDay[] }>(`/workshops/${id}/schedule`, {
       method: 'PUT',
       body: { days },

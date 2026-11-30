@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import Auth from './Auth'
 import WorkshopMap from './WorkshopMap'
 import {
   ApiError,
   api,
+  rolePath,
   type AuthUser,
   type AvailabilitySlot,
   type City,
@@ -59,8 +61,9 @@ function formatDate(value: string) {
 
 function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
-  const [loginPhone, setLoginPhone] = useState('')
-  const [loginPassword, setLoginPassword] = useState('')
+  const [routePath, setRoutePath] = useState(
+    () => window.location.pathname.replace(/\/$/, '') || '/',
+  )
   const [ready, setReady] = useState(false)
   const preview = new URLSearchParams(window.location.search).has('preview')
   const [message, setMessage] = useState<{
@@ -144,10 +147,27 @@ function App() {
   }, [directoryQuery, directoryCity, directorySpecialty, sortBy])
 
   useEffect(() => {
+    const onPopState = () => setRoutePath(window.location.pathname.replace(/\/$/, '') || '/')
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  const navigate = useCallback((next: string) => {
+    window.history.pushState({}, '', next)
+    setRoutePath(next)
+  }, [])
+
+  useEffect(() => {
     void (async () => {
       try {
+        await api.refresh()
         const current = await api.me()
         setUser(current)
+        const target = rolePath(current.role)
+        if (window.location.pathname.replace(/\/$/, '') !== target) {
+          window.history.replaceState({}, '', target)
+          setRoutePath(target)
+        }
         await Promise.all([loadReferences(), loadMine(), loadDirectory()])
       } catch {
         // A new session needs login; reference lists remain public.
@@ -196,6 +216,29 @@ function App() {
   function viewMap(shop: Workshop) {
     setPosition([shop.latitude, shop.longitude])
     document.getElementById('register')?.scrollIntoView({ behavior: 'smooth' })
+  }
+
+  async function handleAuthenticated(profile: AuthUser) {
+    setUser(profile)
+    const target = rolePath(profile.role)
+    window.history.pushState({}, '', target)
+    setRoutePath(target)
+    await Promise.all([loadMine(), loadDirectory()])
+    notify('خوش آمدید.')
+  }
+
+  async function handleLogout() {
+    await run(async () => {
+      await api.logout()
+      setUser(null)
+      setMine([])
+      setSelectedId(null)
+      setForm(emptyForm)
+      setPosition(null)
+      setDays([])
+      setHolidays([])
+      navigate('/login')
+    })
   }
 
   function updateForm<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -253,7 +296,17 @@ function App() {
       return notify('هر بازهٔ نوبت باید دقیقاً ۴ ساعت باشد.', true)
     }
     await run(async () => {
-      const result = await api.saveSchedule(selectedId, activeDays)
+      const payload = activeDays.map((day) => ({
+        weekday: day.weekday,
+        open_time: day.open_time,
+        close_time: day.close_time,
+        slots: day.slots.map((slot) => ({
+          start_time: slot.start_time,
+          end_time: slot.end_time,
+          capacity: slot.capacity,
+        })),
+      }))
+      const result = await api.saveSchedule(selectedId, payload)
       setDays(result.days)
       notify('برنامهٔ کاری ذخیره شد.')
     })
@@ -300,48 +353,12 @@ function App() {
 
   if (!user && !preview) {
     return (
-      <div className="app">
-        <main>
-          <form
-            className="login-panel card"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void run(async () => {
-                setUser(await api.login(loginPhone, loginPassword))
-                await Promise.all([loadMine(), loadDirectory()])
-                notify('خوش آمدید.')
-              })
-            }}
-          >
-            <h2>ورود مدیر تعمیرگاه</h2>
-            <p>برای مدیریت تعمیرگاهها با حساب managers خود وارد شوید.</p>
-            <div className="field">
-              <label htmlFor="login-phone">شماره تلفن</label>
-              <input
-                id="login-phone"
-                value={loginPhone}
-                onChange={(e) => setLoginPhone(e.target.value)}
-                required
-                dir="ltr"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="login-password">رمز عبور</label>
-              <input
-                id="login-password"
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                required
-              />
-            </div>
-            <button className="primary" type="submit">
-              ورود
-            </button>
-          </form>
-          {message && <div className={`toast ${message.error ? 'error' : ''}`}>{message.text}</div>}
-        </main>
-      </div>
+      <Auth
+        key={routePath}
+        signup={routePath === '/signup'}
+        navigate={navigate}
+        onAuthenticated={handleAuthenticated}
+      />
     )
   }
 
@@ -407,6 +424,16 @@ function App() {
           <span className="avatar">{(user?.first_name ?? 'م').charAt(0)}</span>
           <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
           <small>مدیریت چند شعبه</small>
+          {user && (
+            <button
+              type="button"
+              className="quiet"
+              style={{ marginTop: 8, width: '100%' }}
+              onClick={() => void handleLogout()}
+            >
+              خروج
+            </button>
+          )}
         </div>
       </aside>
       <main id="dashboard">
