@@ -1,26 +1,26 @@
 @import 'leaflet/dist/leaflet.css';
 
 @font-face {
-  font-family: YekanBakh;
+  font-family: 'Yekan Bakh';
   src: url('/fonts/YekanBakh-VF.ttf') format('truetype');
   font-weight: 100 1000;
   font-display: swap;
 }
 
 :root {
-  font-family: YekanBakh, Tahoma, Arial, sans-serif;
-  color: #18334d;
+  font-family: 'Yekan Bakh', Tahoma, Arial, sans-serif;
+  color: #102b44;
   background: #eef3f8;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --navy: #082f51;
-  --blue: #287bb0;
+  --blue: #86b8ff;
   --muted: #8293a9;
   --line: #e4ebf2;
   --soft: #f6f9fc;
   --green: #23816c;
-  --red: #b44752;
-  --shadow: 0 10px 30px #1635500a;
+  --red: #a52935;
+  --shadow: 0 3px 8px #17344c14;
 }
 
 *{box-sizing:border-box}
@@ -179,6 +179,17 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .login-panel h2{margin:0 0 8px;color:var(--navy);font-size:20px}
 .login-panel p{font-size:11px;color:var(--muted);line-height:1.8;margin:0 0 18px}
 .login-panel .field{margin-bottom:14px}
+.field select,
+.control select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media(max-width:1050px){.app{grid-template-columns:220px minmax(0,1fr)}main{padding:26px 22px}.workshop-grid{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.hero-stat{border:0;border-top:1px solid #d5e2ed;padding:14px 0 0}.section-grid{grid-template-columns:1fr}}
 @media(max-width:700px){
   body{min-width:320px;background:var(--navy)}
@@ -208,4 +219,13 @@ button:disabled{opacity:.55;cursor:not-allowed}
   .availability{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.availability-item{padding:8px 4px}.availability-item small{font-size:8px}.availability-item strong{font-size:10px}.availability-item span{font-size:8px}.table th,.table td{padding:8px 6px;font-size:9px}.table .workshop-name{font-size:10px}.footer-note{font-size:8px;margin-bottom:8px}
   @media(max-height:843px){.app{height:calc(100dvh - 40px);margin-block:20px}}
   @media(max-width:359px){.app{width:calc(100% - 20px);margin-block:20px}}
+}
+
+@media(min-width:1024px){
+  body{background:radial-gradient(ellipse at top right,#deebf6,transparent 60%)}
+  .app{width:min(1440px,calc(100% - 64px));min-height:calc(100dvh - 56px);margin:28px auto;border:1px solid #e2eaf2;border-radius:24px;grid-template-columns:230px minmax(0,1fr);grid-template-rows:96px minmax(0,1fr);box-shadow:0 18px 60px #0c305113}
+  .topbar{padding-inline:32px}
+  .sidebar{top:96px;height:calc(100vh - 152px);padding:25px 17px 18px;background:#f8fafd}
+  main{padding:30px 32px 40px}
+  .card{border-color:#e7edf4;border-radius:16px;box-shadow:0 5px 18px #17344c08}
 }
