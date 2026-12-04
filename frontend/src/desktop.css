@@ -105,9 +105,14 @@
   .auth-heading small { font-size: 13px; color: #7b8da1; }
   .auth-form, .signup .auth-form { grid-column: 1; grid-row: 2; align-self: start; margin: 0; }
   .auth-form > input, .auth-form > select, .name-fields input, .signup .auth-form > input, .signup .auth-form > select, .signup .name-fields input { height: 52px; border: 1px solid #e0e8f1; border-radius: 9px; background: #f8fafd; box-shadow: none; padding: 0 16px; font-size: 14px; }
+  .auth-form > .password-field input { height: 52px; border: 1px solid #e0e8f1; border-radius: 9px; background: #f8fafd; box-shadow: none; padding: 0 16px 0 46px; font-size: 14px; }
+  .password-toggle { left: 10px; width: 36px; height: 36px; }
+  .password-toggle svg { width: 20px; height: 20px; }
   .login .auth-form > input + input { margin-top: 20px; }
+  .login .auth-form > .password-field { margin-top: 20px; }
   .name-fields { gap: 16px; }
   .signup .auth-form > input, .signup .auth-form > select { margin-top: 15px; }
+  .signup .auth-form > .password-field, .signup .auth-form > .password-field + .password-field { margin-top: 15px; }
   .auth-options, .signup .auth-options { margin-top: 16px; font-size: 11px; gap: 12px; line-height: 1.8; }
   .auth-options input { width: 15px; height: 15px; }
   .auth-options label { gap: 6px; }

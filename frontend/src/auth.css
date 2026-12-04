@@ -5,6 +5,14 @@
 .auth-heading small { color: #888; font-size: 9px; }
 .auth-form { margin: 23px 18px 0; }
 .auth-form > input, .auth-form > select, .name-fields input { width: 100%; min-width: 0; height: 46px; padding: 0 13px; border: none; border-radius: 3px; background: #fcfafa; box-shadow: 0 4px 7px #0002, 0 12px 20px #00000008; font-size: 11px; color: var(--navy); }
+.password-field { position: relative; width: 100%; margin-top: 12px; }
+.password-field > input { width: 100%; min-width: 0; height: 46px; padding: 0 13px 0 44px; border: none; border-radius: 3px; background: #fcfafa; box-shadow: 0 4px 7px #0002, 0 12px 20px #00000008; font-size: 11px; color: var(--navy); }
+.password-toggle { position: absolute; top: 50%; left: 7px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; transform: translateY(-50%); border: 0; border-radius: 50%; background: transparent; color: #71869b; }
+.password-toggle:hover { background: #edf3f8; color: var(--navy); }
+.password-toggle svg { width: 18px; height: 18px; }
+.login .auth-form > .password-field { margin-top: 26px; }
+.signup .auth-form > .password-field { margin-top: 12px; }
+.signup .auth-form > .password-field + .password-field { margin-top: 12px; }
 .auth-form input::placeholder { color: #aaa; opacity: 1; }
 .login .auth-form > input + input { margin-top: 26px; }
 .login .auth-form > select { margin-top: 26px; }

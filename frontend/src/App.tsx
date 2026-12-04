@@ -283,8 +283,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
     () => window.location.pathname.replace(/\/$/, '') || '/',
   )
   const [ready, setReady] = useState(false)
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
+  const [openPopover, setOpenPopover] = useState<'notifications' | 'profile' | null>(null)
   const preview = new URLSearchParams(window.location.search).has('preview')
   const [message, setMessage] = useState<{
     text: string
@@ -391,6 +390,15 @@ function App({ embedded = false }: { embedded?: boolean }) {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
+  useEffect(() => {
+    if (!openPopover) return
+    const closeOutside = (event: PointerEvent) => {
+      if (!(event.target as HTMLElement).closest('.topbar-popover')) setOpenPopover(null)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [openPopover])
+
   const navigate = useCallback((next: string) => {
     window.history.pushState({}, '', next)
     setRoutePath(next)
@@ -476,7 +484,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
       setPosition(null)
       setDays([])
       setHolidays([])
-      setProfileOpen(false)
+      setOpenPopover(null)
       if (embedded && window.top) {
         window.top.location.assign('/login')
       } else {
@@ -491,6 +499,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
     const target = document.getElementById(link.hash.slice(1))
     if (!target) return
     event.preventDefault()
+    setOpenPopover(null)
     window.history.replaceState({}, '', link.hash)
     target.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
@@ -650,46 +659,50 @@ function App({ embedded = false }: { embedded?: boolean }) {
             aria-label="جستجو"
           />
         </div>
-        <button
-          className="top-icon"
-          type="button"
-          aria-label="اعلان‌ها"
-          aria-expanded={notificationsOpen}
-          aria-controls="workshop-notifications"
-          onClick={() => setNotificationsOpen((open) => !open)}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-            <path d="M10 21h4" />
-          </svg>
-        </button>
-        {notificationsOpen && (
-          <div className="notification-panel" id="workshop-notifications" role="status">
-            <strong>اعلان‌ها</strong>
-            <p>اعلانی برای نمایش وجود ندارد.</p>
-          </div>
-        )}
-        <button
-          className="top-icon profile-icon"
-          type="button"
-          aria-label="حساب کاربری"
-          aria-expanded={profileOpen}
-          aria-controls="workshop-profile"
-          onClick={() => setProfileOpen((open) => !open)}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="8" r="3.5" />
-            <path d="M5 20v-1a7 7 0 0 1 14 0v1" />
-          </svg>
-        </button>
-        {profileOpen && (
-          <div className="profile-panel" id="workshop-profile">
-            <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
-            <button type="button" className="quiet" onClick={() => void handleLogout()}>
-              خروج از حساب
-            </button>
-          </div>
-        )}
+        <div className="topbar-popover" onMouseLeave={() => setOpenPopover(null)}>
+          <button
+            className="top-icon"
+            type="button"
+            aria-label="اعلان‌ها"
+            aria-expanded={openPopover === 'notifications'}
+            aria-controls="workshop-notifications"
+            onClick={() => setOpenPopover((current) => current === 'notifications' ? null : 'notifications')}
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+              <path d="M10 21h4" />
+            </svg>
+          </button>
+          {openPopover === 'notifications' && (
+            <div className="topbar-popover-panel notification-panel" id="workshop-notifications" role="status">
+              <strong>اعلان‌ها</strong>
+              <p>اعلانی برای نمایش وجود ندارد.</p>
+            </div>
+          )}
+        </div>
+        <div className="topbar-popover" onMouseLeave={() => setOpenPopover(null)}>
+          <button
+            className="top-icon profile-icon"
+            type="button"
+            aria-label="حساب کاربری"
+            aria-expanded={openPopover === 'profile'}
+            aria-controls="workshop-profile"
+            onClick={() => setOpenPopover((current) => current === 'profile' ? null : 'profile')}
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="8" r="3.5" />
+              <path d="M5 20v-1a7 7 0 0 1 14 0v1" />
+            </svg>
+          </button>
+          {openPopover === 'profile' && (
+            <div className="topbar-popover-panel profile-panel" id="workshop-profile">
+              <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
+              <button type="button" className="quiet" onClick={() => void handleLogout()}>
+                خروج از حساب
+              </button>
+            </div>
+          )}
+        </div>
       </header>
       <aside className="sidebar" aria-label="منوی مدیریت تعمیرگاه">
         <div className="side-caption">مدیریت تعمیرگاه</div>

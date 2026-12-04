@@ -88,6 +88,38 @@ function Promo({ compact }: { compact: boolean }) {
   )
 }
 
+function PasswordVisibilityButton({
+  visible,
+  onToggle,
+}: {
+  visible: boolean
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="password-toggle"
+      aria-label={visible ? 'پنهان‌کردن رمز عبور' : 'نمایش رمز عبور'}
+      aria-pressed={visible}
+      onClick={onToggle}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M2 12s3.7-7 10-7 10 7 10 7-3.7 7-10 7S2 12 2 12Z" />
+        <circle cx="12" cy="12" r="3" />
+        {visible && <path d="m4 4 16 16" />}
+      </svg>
+    </button>
+  )
+}
+
 interface AuthProps {
   signup: boolean
   navigate: (next: string) => void
@@ -98,6 +130,8 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [registered, setRegistered] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [modal, setModal] = useState<'terms' | 'reset' | null>(null)
   const [remembered] = useState(() => {
     try {
@@ -231,27 +265,39 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
               <option value="SHOP_MANAGER">مدیر تعمیرگاه</option>
             </select>
           )}
-          <input
-            name="password"
-            type="password"
-            aria-label="رمز عبور"
-            placeholder="رمز عبور"
-            autoComplete={signup ? 'new-password' : 'current-password'}
-            required
-            minLength={signup ? 8 : 1}
-            maxLength={64}
-          />
-          {signup && (
+          <div className="password-field">
             <input
-              name="confirmPassword"
-              type="password"
-              aria-label="تکرار رمز عبور"
-              placeholder="تکرار رمز عبور"
-              autoComplete="new-password"
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              aria-label="رمز عبور"
+              placeholder="رمز عبور"
+              autoComplete={signup ? 'new-password' : 'current-password'}
               required
-              minLength={8}
+              minLength={signup ? 8 : 1}
               maxLength={64}
             />
+            <PasswordVisibilityButton
+              visible={showPassword}
+              onToggle={() => setShowPassword((value) => !value)}
+            />
+          </div>
+          {signup && (
+            <div className="password-field">
+              <input
+                name="confirmPassword"
+                type={showConfirmPassword ? 'text' : 'password'}
+                aria-label="تکرار رمز عبور"
+                placeholder="تکرار رمز عبور"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                maxLength={64}
+              />
+              <PasswordVisibilityButton
+                visible={showConfirmPassword}
+                onToggle={() => setShowConfirmPassword((value) => !value)}
+              />
+            </div>
           )}
           <div className="auth-options">
             <label>
