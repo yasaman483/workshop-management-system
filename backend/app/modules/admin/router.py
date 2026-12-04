@@ -10,6 +10,8 @@ from app.modules.auth.models import User, UserRole
 from app.modules.auth.schemas import UserResponse
 
 from app.modules.admin import repository
+from app.modules.admin import service as admin_service
+from app.modules.admin.exceptions import CannotDeactivateSelfError, UserNotFoundError
 
 router = APIRouter(
     prefix="/admin",
@@ -66,3 +68,32 @@ def read_user(user_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
     return user
+
+
+@router.post("/users/{user_id}/deactivate", response_model=AdminUserDetail)
+def deactivate_user(
+    user_id: int,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        return admin_service.deactivate_user(db, actor=admin, user_id=user_id)
+    except UserNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        ) from None
+    except CannotDeactivateSelfError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Admins cannot deactivate their own account",
+        ) from None
+
+
+@router.post("/users/{user_id}/activate", response_model=AdminUserDetail)
+def activate_user(user_id: int, db: Session = Depends(get_db)):
+    try:
+        return admin_service.activate_user(db, user_id=user_id)
+    except UserNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        ) from None
