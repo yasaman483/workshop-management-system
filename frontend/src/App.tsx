@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import Auth from './Auth.tsx'
 import WorkshopMap from './WorkshopMap'
 import {
@@ -13,8 +13,9 @@ import {
   type Workshop,
   type WorkingDay,
 } from './api.ts'
+import './App.css'
 
-const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سهشنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه']
+const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه']
 
 interface FormState {
   name: string
@@ -40,6 +41,71 @@ function emptyDay(weekday: number): WorkingDay {
   return { weekday, open_time: '08:00', close_time: '16:00', slots: [] }
 }
 
+function normalizeWorkingDays(rows: WorkingDay[]): WorkingDay[] {
+  const unique = new Map<number, WorkingDay>()
+  for (const day of rows) {
+    if (day.weekday >= 0 && day.weekday < WEEKDAYS.length && !unique.has(day.weekday)) {
+      unique.set(day.weekday, day)
+    }
+  }
+  return [...unique.values()].sort((a, b) => a.weekday - b.weekday)
+}
+
+function toLatinDigits(value: string) {
+  return value.replace(/[۰-۹٠-٩]/g, (digit) =>
+    String(digit.charCodeAt(0) - (digit >= '۰' ? 1776 : 1632)),
+  )
+}
+
+function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number, number] {
+  jy += 1595
+  let days = -355668 + 365 * jy + Math.floor(jy / 33) * 8 + Math.floor(((jy % 33) + 3) / 4)
+  days += jd + (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186)
+  let gy = 400 * Math.floor(days / 146097)
+  days %= 146097
+  if (days > 36524) {
+    gy += 100 * Math.floor(--days / 36524)
+    days %= 36524
+    if (days >= 365) days++
+  }
+  gy += 4 * Math.floor(days / 1461)
+  days %= 1461
+  if (days > 365) {
+    gy += Math.floor((days - 1) / 365)
+    days = (days - 1) % 365
+  }
+  let gd = days + 1
+  const leap = gy % 4 === 0 && (gy % 100 !== 0 || gy % 400 === 0)
+  const monthDays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  let gm = 0
+  while (gm < 12 && gd > monthDays[gm]) gd -= monthDays[gm++]
+  return [gy, gm + 1, gd]
+}
+
+function parseJalaliDate(value: string): string | null {
+  const normalized = toLatinDigits(value.trim()).replace(/[.-]/g, '/')
+  const match = normalized.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/)
+  if (!match) return null
+  const jy = Number(match[1])
+  const jm = Number(match[2])
+  const jd = Number(match[3])
+  if (jm < 1 || jm > 12 || jd < 1 || jd > (jm <= 6 ? 31 : jm <= 11 ? 30 : 30)) return null
+  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd)
+  const iso = `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`
+  const parts = new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', {
+    timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric',
+  }).formatToParts(new Date(`${iso}T00:00:00Z`))
+  const result = Object.fromEntries(parts.map((part) => [part.type, Number(part.value)]))
+  return result.year === jy && result.month === jm && result.day === jd ? iso : null
+}
+
+function jalaliDay(value: string) {
+  const parts = new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', {
+    timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric',
+  }).formatToParts(new Date(`${value}T00:00:00Z`))
+  return parts.find((part) => part.type === 'day')?.value ?? ''
+}
+
 function toForm(shop: Workshop): FormState {
   return {
     name: shop.name,
@@ -58,13 +124,167 @@ function formatDate(value: string) {
   )
 }
 
+interface PickerOption {
+  value: string
+  label: string
+}
+
+function SearchablePicker({
+  id,
+  label,
+  options,
+  value,
+  onChange,
+  placeholder,
+  multiple = false,
+  required = false,
+  showAllOption = true,
+  suggestFirst = false,
+  startsWithQuery = false,
+}: {
+  id: string
+  label: string
+  options: PickerOption[]
+  value: string | string[]
+  onChange: (value: string | string[]) => void
+  placeholder: string
+  multiple?: boolean
+  required?: boolean
+  showAllOption?: boolean
+  suggestFirst?: boolean
+  startsWithQuery?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const rootRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const selectedValues = Array.isArray(value) ? value : value ? [value] : []
+  const selectedOptions = options.filter((option) => selectedValues.includes(option.value))
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  const filteredOptions = options.filter((option) => {
+    const name = option.label.trim().toLocaleLowerCase()
+    return startsWithQuery ? name.startsWith(normalizedQuery) : name.includes(normalizedQuery)
+  })
+  const displayValue = open
+    ? query
+    : multiple
+      ? ''
+      : selectedOptions[0]?.label ?? ''
+
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false)
+        setQuery('')
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [])
+
+  useEffect(() => {
+    inputRef.current?.setCustomValidity(
+      required && selectedValues.length === 0 ? `${label} را از فهرست انتخاب کنید.` : '',
+    )
+  }, [label, required, selectedValues.length])
+
+  function choose(option: PickerOption) {
+    if (multiple) {
+      onChange(
+        selectedValues.includes(option.value)
+          ? selectedValues.filter((item) => item !== option.value)
+          : [...selectedValues, option.value],
+      )
+      setQuery('')
+      inputRef.current?.focus()
+      return
+    }
+    onChange(option.value)
+    setOpen(false)
+    setQuery('')
+  }
+
+  return (
+    <div className="search-picker" ref={rootRef}>
+      <input
+        ref={inputRef}
+        id={id}
+        type="search"
+        role="combobox"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={`${id}-options`}
+        aria-autocomplete="list"
+        aria-required={required}
+        autoComplete="off"
+        placeholder={placeholder}
+        value={displayValue}
+        onFocus={() => {
+          setQuery('')
+          setOpen(true)
+        }}
+        onChange={(event) => {
+          setQuery(event.target.value)
+          setOpen(true)
+          if (!multiple) onChange('')
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setOpen(false)
+            setQuery('')
+          } else if (event.key === 'Enter' && open && filteredOptions[0]) {
+            event.preventDefault()
+            choose(filteredOptions[0])
+          }
+        }}
+      />
+      {selectedOptions.length > 0 && multiple && (
+        <div className="picker-chips" aria-label="انتخاب‌های ثبت‌شده">
+          {selectedOptions.map((option) => (
+            <button type="button" key={option.value} onClick={() => choose(option)}>
+              {option.label}<span aria-hidden="true">×</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {open && (
+        <div className="picker-options" id={`${id}-options`} role="listbox" aria-multiselectable={multiple}>
+          {!required && !multiple && showAllOption && (
+            <button type="button" role="option" aria-selected={selectedValues.length === 0} onClick={() => { onChange(''); setOpen(false); setQuery('') }}>
+              همهٔ موارد
+            </button>
+          )}
+          {filteredOptions.map((option, index) => {
+            const selected = selectedValues.includes(option.value)
+            return (
+              <button
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={selected ? 'selected' : suggestFirst && query.trim() && index === 0 ? 'suggested' : ''}
+                key={option.value}
+                onClick={() => choose(option)}
+              >
+                {multiple && <span className="picker-check">{selected ? '✓' : ''}</span>}
+                {option.label}
+              </button>
+            )
+          })}
+          {filteredOptions.length === 0 && <p className="picker-empty">موردی پیدا نشد.</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function App({ embedded = false }: { embedded?: boolean }) {
   const [user, setUser] = useState<AuthUser | null>(null)
-  const [accountOpen, setAccountOpen] = useState(false)
   const [routePath, setRoutePath] = useState(
     () => window.location.pathname.replace(/\/$/, '') || '/',
   )
   const [ready, setReady] = useState(false)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const preview = new URLSearchParams(window.location.search).has('preview')
   const [message, setMessage] = useState<{
     text: string
@@ -90,7 +310,8 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [holidays, setHolidays] = useState<Holiday[]>([])
-  const [holidayDate, setHolidayDate] = useState('')
+  const [holidayFrom, setHolidayFrom] = useState('')
+  const [holidayTo, setHolidayTo] = useState('')
   const [holidayReason, setHolidayReason] = useState('')
   const [availability, setAvailability] = useState<AvailabilitySlot[]>([])
   const [availabilityShopId, setAvailabilityShopId] = useState<number | null>(null)
@@ -100,6 +321,24 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const selected = useMemo(
     () => mine.find((shop) => shop.id === selectedId) ?? null,
     [mine, selectedId],
+  )
+  const cityOptions = useMemo(
+    () => cities.map((city) => ({ value: String(city.id), label: city.name })),
+    [cities],
+  )
+  const specialtyOptions = useMemo(
+    () => specialties.map((specialty) => ({ value: String(specialty.id), label: specialty.name })),
+    [specialties],
+  )
+  const completion = selected
+    ? Math.round(
+        [selected.name, selected.phone, selected.city_id, selected.address, selected.description, selected.specialty_ids.length]
+          .filter(Boolean).length / 6 * 100,
+      )
+    : 0
+  const slotCapacity = days.reduce(
+    (total, day) => total + day.slots.reduce((sum, slot) => sum + slot.capacity, 0),
+    0,
   )
 
   const notify = useCallback((text: string, error = false) => {
@@ -147,11 +386,10 @@ function App({ embedded = false }: { embedded?: boolean }) {
   }, [directoryQuery, directoryCity, directorySpecialty, sortBy])
 
   useEffect(() => {
-    if (embedded) return
     const onPopState = () => setRoutePath(window.location.pathname.replace(/\/$/, '') || '/')
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [embedded])
+  }, [])
 
   const navigate = useCallback((next: string) => {
     window.history.pushState({}, '', next)
@@ -164,12 +402,10 @@ function App({ embedded = false }: { embedded?: boolean }) {
         await api.refresh()
         const current = await api.me()
         setUser(current)
-        if (!embedded) {
-          const target = rolePath(current.role)
-          if (window.location.pathname.replace(/\/$/, '') !== target) {
-            window.history.replaceState({}, '', target)
-            setRoutePath(target)
-          }
+        const target = rolePath(current.role)
+        if (window.location.pathname.replace(/\/$/, '') !== target) {
+          window.history.replaceState({}, '', target)
+          setRoutePath(target)
         }
         await Promise.all([loadReferences(), loadMine(), loadDirectory()])
       } catch {
@@ -179,7 +415,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
         setReady(true)
       }
     })()
-  }, [embedded, loadDirectory, loadMine, loadReferences, run])
+  }, [loadDirectory, loadMine, loadReferences, run])
 
   useEffect(() => {
     if (!selectedId) return
@@ -191,7 +427,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           api.holidays(selectedId),
         ])
         if (!active) return
-        setDays(schedule.days)
+        setDays(normalizeWorkingDays(schedule.days))
         setHolidays(holidayRows)
       } catch (error) {
         if (active) notify(error instanceof Error ? error.message : 'خطایی رخ داد.', true)
@@ -240,7 +476,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
       setPosition(null)
       setDays([])
       setHolidays([])
-      setAccountOpen(false)
+      setProfileOpen(false)
       if (embedded && window.top) {
         window.top.location.assign('/login')
       } else {
@@ -264,6 +500,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
   }
 
   async function saveWorkshop() {
+    if (!form.city_id) return notify('شهر را از فهرست انتخاب کنید.', true)
     const payload: Record<string, unknown> = {
       name: form.name,
       phone: form.phone,
@@ -301,7 +538,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
 
   async function saveSchedule() {
     if (!selectedId) return notify('ابتدا تعمیرگاهی را انتخاب کنید.', true)
-    const activeDays = days.filter((day) => day.slots.length > 0)
+    const activeDays = normalizeWorkingDays(days).filter((day) => day.slots.length > 0)
     if (
       activeDays.some((day) =>
         day.slots.some((slot) => {
@@ -314,7 +551,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
       return notify('هر بازهٔ نوبت باید دقیقاً ۴ ساعت باشد.', true)
     }
     await run(async () => {
-      const payload = activeDays.map((day) => ({
+      const payload = [...activeDays].sort((a, b) => a.weekday - b.weekday).map((day) => ({
         weekday: day.weekday,
         open_time: day.open_time,
         close_time: day.close_time,
@@ -325,7 +562,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
         })),
       }))
       const result = await api.saveSchedule(selectedId, payload)
-      setDays(result.days)
+      setDays(normalizeWorkingDays(result.days))
       notify('برنامهٔ کاری ذخیره شد.')
     })
   }
@@ -339,13 +576,28 @@ function App({ embedded = false }: { embedded?: boolean }) {
   }
 
   async function addHoliday() {
-    if (!selectedId || !holidayDate) return notify('تاریخ تعطیلی را وارد کنید.', true)
+    if (!selectedId) return notify('ابتدا تعمیرگاهی را انتخاب کنید.', true)
+    const from = parseJalaliDate(holidayFrom)
+    const to = parseJalaliDate(holidayTo)
+    if (!from || !to) return notify('تاریخ شروع و پایان را به شمسی و با قالب ۱۴۰۴/۰۱/۰۱ وارد کنید.', true)
+    if (to < from) return notify('تاریخ پایان باید بعد از تاریخ شروع باشد.', true)
+    const dateList: string[] = []
+    const cursor = new Date(`${from}T00:00:00Z`)
+    const end = new Date(`${to}T00:00:00Z`)
+    while (cursor <= end) {
+      dateList.push(cursor.toISOString().slice(0, 10))
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
+    }
     await run(async () => {
-      const created = await api.createHoliday(selectedId, holidayDate, holidayReason)
-      setHolidays((current) => [...current, created])
-      setHolidayDate('')
+      const created: Holiday[] = []
+      for (const date of dateList) {
+        created.push(await api.createHoliday(selectedId, date, holidayReason))
+      }
+      setHolidays((current) => [...current, ...created].sort((a, b) => a.holiday_date.localeCompare(b.holiday_date)))
+      setHolidayFrom('')
+      setHolidayTo('')
       setHolidayReason('')
-      notify('تعطیلی ثبت شد.')
+      notify(`${created.length} روز از تعطیلات ثبت شد.`)
     })
   }
 
@@ -361,6 +613,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
     const query = mineQuery.trim()
     return (!query || shop.name.includes(query)) && (!mineCity || String(shop.city_id) === mineCity)
   })
+  const missingWeekday = WEEKDAYS.findIndex((_, weekday) => !days.some((day) => day.weekday === weekday))
 
   if (!ready)
     return (
@@ -370,7 +623,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
     )
 
   if (!user && !preview) {
-    if (embedded) return null
     return (
       <Auth
         key={routePath}
@@ -398,23 +650,44 @@ function App({ embedded = false }: { embedded?: boolean }) {
             aria-label="جستجو"
           />
         </div>
-        <button className="top-icon" aria-label="اعلان‌ها">
-          ♧
-        </button>
         <button
-          className="avatar"
+          className="top-icon"
+          type="button"
+          aria-label="اعلان‌ها"
+          aria-expanded={notificationsOpen}
+          aria-controls="workshop-notifications"
+          onClick={() => setNotificationsOpen((open) => !open)}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+            <path d="M10 21h4" />
+          </svg>
+        </button>
+        {notificationsOpen && (
+          <div className="notification-panel" id="workshop-notifications" role="status">
+            <strong>اعلان‌ها</strong>
+            <p>اعلانی برای نمایش وجود ندارد.</p>
+          </div>
+        )}
+        <button
+          className="top-icon profile-icon"
           type="button"
           aria-label="حساب کاربری"
-          aria-expanded={accountOpen}
-          aria-controls="workshop-account-menu"
-          onClick={() => setAccountOpen((open) => !open)}
+          aria-expanded={profileOpen}
+          aria-controls="workshop-profile"
+          onClick={() => setProfileOpen((open) => !open)}
         >
-          {(user?.first_name ?? 'م').charAt(0)}
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="8" r="3.5" />
+            <path d="M5 20v-1a7 7 0 0 1 14 0v1" />
+          </svg>
         </button>
-        {accountOpen && (
-          <div className="account-menu" id="workshop-account-menu" role="group" aria-label="حساب کاربری">
+        {profileOpen && (
+          <div className="profile-panel" id="workshop-profile">
             <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
-            {user && <button type="button" className="quiet" onClick={() => void handleLogout()}>خروج از حساب</button>}
+            <button type="button" className="quiet" onClick={() => void handleLogout()}>
+              خروج از حساب
+            </button>
           </div>
         )}
       </header>
@@ -445,9 +718,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <a href="#directory">
             <b>⌕</b>همهٔ تعمیرگاه‌ها
           </a>
-          <a href="#cities">
-            <b>⌖</b>شهرها
-          </a>
           <a href="#specialties">
             <b>✳</b>تخصص‌ها
           </a>
@@ -467,8 +737,61 @@ function App({ embedded = false }: { embedded?: boolean }) {
             </button>
           )}
         </div>
+        <nav className="mobile-nav" aria-label="دسترسی سریع">
+          <a href="#dashboard" aria-current="page">
+            <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" /></svg></b><span>خانه</span>
+          </a>
+          <a href="#slots">
+            <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg></b><span>نوبت‌ها</span>
+          </a>
+          <a href="#specialties">
+            <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4l-3.1 3.1-3-3z" /></svg></b><span>خدمات</span>
+          </a>
+          <a href="#register">
+            <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 21v-1a7 7 0 0 1 14 0v1" /></svg></b><span>پروفایل</span>
+          </a>
+        </nav>
       </aside>
       <main id="dashboard">
+        <section className="mobile-overview" aria-label="خلاصهٔ تعمیرگاه">
+          <article className="completion-card">
+            <div className="completion-head">
+              <strong>{selected?.name ?? 'تعمیرگاه من'}</strong>
+              <span className="completion-status"><i />{completion === 100 ? 'تکمیل شده' : 'در حال تکمیل'}</span>
+            </div>
+            <p>با تکمیل مشخصات، تعمیرگاه شما برای مشتریان قابل نمایش خواهد بود.</p>
+            <progress max="100" value={completion} aria-label="درصد تکمیل اطلاعات تعمیرگاه" />
+            <div className="completion-foot">
+              <span>میزان تکمیل اطلاعات</span><b>{completion}٪</b>
+            </div>
+            <a className="completion-action" href="#register" onClick={selected ? undefined : startNewShop}>
+              تکمیل اطلاعات تعمیرگاه <span aria-hidden="true">←</span>
+            </a>
+          </article>
+          <div className="mobile-section-title"><h2>نمای کلی تعمیرگاه</h2></div>
+          <div className="mobile-stats">
+            <article><strong>{mine.length}</strong><span>تعمیرگاه‌های من</span></article>
+            <article><strong>{selected?.specialty_ids.length ?? 0}</strong><span>خدمات ثبت‌شده</span></article>
+            <article><strong>{slotCapacity}</strong><span>ظرفیت نوبت‌ها</span></article>
+          </div>
+          <div className="mobile-section-title"><h2>دسترسی سریع</h2></div>
+          <div className="mobile-shortcuts">
+            <a href="#schedule"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18M8 14h2M14 14h2M8 18h2" /></svg></b><span>برنامه کاری</span></a>
+            <a href="#register"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11z" /></svg></b><span>اطلاعات تعمیرگاه</span></a>
+            <a href="#register"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg></b><span>آدرس و موقعیت</span></a>
+            <a href="#specialties"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4l-3.1 3.1-3-3z" /></svg></b><span>تخصص‌ها و خدمات</span></a>
+          </div>
+          <div className="mobile-section-title mobile-settings-title">
+            <h2>تنظیمات تعمیرگاه</h2>
+            <a href="#my-workshops">مشاهدهٔ همه</a>
+          </div>
+          <div className="mobile-settings">
+            <a href="#photos"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="6" width="18" height="15" rx="2" /><circle cx="12" cy="13.5" r="3.5" /><path d="m8 6 1-3h6l1 3" /></svg></b><span><strong>تصاویر تعمیرگاه</strong><small>تصویر کاور و عکس‌های تعمیرگاه</small></span><i>افزودن ›</i></a>
+            <a href="#slots"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></b><span><strong>ظرفیت و نوبت‌ها</strong><small>ساخت نوبت در بازهٔ زمانی</small></span><i>مدیریت ›</i></a>
+            <a href="#schedule"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg></b><span><strong>برنامهٔ کاری</strong><small>ساعت و ظرفیت هر روز</small></span><i>ویرایش ›</i></a>
+            <a href="#holidays"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18M9 15h6" /></svg></b><span><strong>تعطیلات</strong><small>ثبت و مدیریت روزهای تعطیل</small></span><i>مدیریت ›</i></a>
+          </div>
+        </section>
         <div className="heading-row">
           <div>
             <p className="hello">
@@ -520,7 +843,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <div className="section-head">
             <div>
               <h2>تعمیرگاه‌های من</h2>
-              <p>همهٔ تعمیرگاههایی که با حساب شما ثبت شدهاند.</p>
+              <p>همهٔ تعمیرگاه‌هایی که با حساب شما ثبت شده‌اند.</p>
             </div>
             <a href="#register" className="secondary" onClick={startNewShop}>
               ＋ تعمیرگاه جدید
@@ -528,7 +851,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           </div>
           <div className="toolbar card">
             <div className="control searchbox">
-              <label htmlFor="mine-q">جستجو در تعمیرگاههای من</label>
+              <label htmlFor="mine-q">جستجو در تعمیرگاه‌های من</label>
               <input
                 id="mine-q"
                 type="search"
@@ -539,14 +862,15 @@ function App({ embedded = false }: { embedded?: boolean }) {
             </div>
             <div className="control">
               <label htmlFor="mine-city">فیلتر شهر</label>
-              <select id="mine-city" value={mineCity} onChange={(e) => setMineCity(e.target.value)}>
-                <option value="">همهٔ شهرها</option>
-                {cities.map((city) => (
-                  <option key={city.id} value={city.id}>
-                    {city.name}
-                  </option>
-                ))}
-              </select>
+              <SearchablePicker
+                id="mine-city"
+                label="فیلتر شهر"
+                options={cityOptions}
+                value={mineCity}
+                onChange={(value) => setMineCity(typeof value === 'string' ? value : '')}
+                placeholder="جستجو یا انتخاب شهر"
+                showAllOption={false}
+              />
             </div>
           </div>
           <div className="workshop-grid">
@@ -591,7 +915,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
             {filteredMine.length === 0 && (
               <p className="api-note">
                 {preview
-                  ? 'برای نمایش تعمیرگاهها وارد حساب مدیر شوید.'
+                  ? 'برای نمایش تعمیرگاه‌ها وارد حساب مدیر شوید.'
                   : 'تعمیرگاهی یافت نشد. تعمیرگاه جدید ثبت کنید.'}
               </p>
             )}
@@ -602,7 +926,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <div className="section-head">
             <div>
               <h2>ثبت یا ویرایش تعمیرگاه</h2>
-              <p>هر بار یک تعمیرگاه را انتخاب یا ثبت کنید؛ اطلاعات شعبهها از هم جدا میماند.</p>
+              <p>هر بار یک تعمیرگاه را انتخاب یا ثبت کنید؛ اطلاعات شعبه‌ها از هم جدا می‌ماند.</p>
             </div>
             <span className="chip">{selected ? `ویرایش: ${selected.name}` : 'فرم تعمیرگاه'}</span>
           </div>
@@ -637,19 +961,16 @@ function App({ embedded = false }: { embedded?: boolean }) {
             </div>
             <div className="field">
               <label htmlFor="shop-city">شهر</label>
-              <select
+              <SearchablePicker
                 id="shop-city"
+                label="شهر"
+                options={cityOptions}
                 value={form.city_id}
-                onChange={(e) => updateForm('city_id', e.target.value)}
+                onChange={(value) => updateForm('city_id', typeof value === 'string' ? value : '')}
+                placeholder="نام شهر را جستجو کنید"
+                showAllOption={false}
                 required
-              >
-                <option value="">انتخاب از فهرست شهرها</option>
-                {cities.map((city) => (
-                  <option key={city.id} value={city.id}>
-                    {city.name}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div className="field">
               <label htmlFor="change-deadline">مهلت تغییر یا لغو نوبت (ساعت)</label>
@@ -684,29 +1005,21 @@ function App({ embedded = false }: { embedded?: boolean }) {
             <div className="field full">
               <span className="legend">موقعیت روی نقشه</span>
               <WorkshopMap position={position} onPick={setPosition} />
-              <small>اگر نقطهای انتخاب نشود، سرور مختصات را از نشانی پیدا میکند.</small>
+              <small>اگر نقطه‌ای انتخاب نشود، سرور مختصات را از نشانی پیدا می‌کند.</small>
             </div>
             <div className="field full" id="specialties">
-              <span className="legend">تخصصها</span>
-              <div className="specialty-select">
-                {specialties.map((specialty) => (
-                  <label className="checkline" key={specialty.id}>
-                    <input
-                      type="checkbox"
-                      checked={form.specialty_ids.includes(specialty.id)}
-                      onChange={(e) =>
-                        updateForm(
-                          'specialty_ids',
-                          e.target.checked
-                            ? [...form.specialty_ids, specialty.id]
-                            : form.specialty_ids.filter((id) => id !== specialty.id),
-                        )
-                      }
-                    />
-                    {specialty.name}
-                  </label>
-                ))}
-              </div>
+              <label htmlFor="shop-specialties">تخصص‌ها</label>
+              <SearchablePicker
+                id="shop-specialties"
+                label="تخصص‌ها"
+                options={specialtyOptions}
+                value={form.specialty_ids.map(String)}
+                onChange={(value) => updateForm('specialty_ids', Array.isArray(value) ? value.map(Number) : [])}
+                placeholder="تخصص را جستجو کنید و انتخاب کنید"
+                multiple
+                suggestFirst
+                startsWithQuery
+              />
             </div>
             <div className="field-actions">
               <button className="primary" type="submit">
@@ -724,51 +1037,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
               </button>
             </div>
           </form>
-        </section>
-
-        <section className="section" id="cities">
-          <div className="section-head">
-            <div>
-              <h2>فهرست شهرها</h2>
-              <p>دادهٔ مرجع شهرها برای ثبت تعمیرگاه و جستجوی عمومی.</p>
-            </div>
-            <span className="chip">فهرست سراسری API</span>
-          </div>
-          <div className="list-card card">
-            <h3>انتخاب شهر</h3>
-            <div className="cities-grid">
-              {cities.map((city) => (
-                <label className="city-item" key={city.id}>
-                  <input
-                    type="radio"
-                    name="city"
-                    checked={form.city_id === String(city.id)}
-                    onChange={() => updateForm('city_id', String(city.id))}
-                  />
-                  {city.name}
-                </label>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="section" id="specialties">
-          <div className="section-head">
-            <div>
-              <h2>تخصصها</h2>
-              <p>فهرست تخصصهای فعالی که سرور تأیید کرده است.</p>
-            </div>
-            <span className="chip">{specialties.length} تخصص</span>
-          </div>
-          <div className="list-card card">
-            <div className="chips">
-              {specialties.map((specialty) => (
-                <span className="chip" key={specialty.id}>
-                  {specialty.name}
-                </span>
-              ))}
-            </div>
-          </div>
         </section>
 
         <section className="section" id="photos">
@@ -843,7 +1111,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 />
                 <small>حداکثر ۱۰ تصویر، هر تصویر تا ۵ مگابایت؛ اولین تصویر کاور میشود.</small>
               </label>
-              <p className="api-note">تصویرها از مسیر محتوای API نمایش داده میشوند.</p>
             </div>
           </div>
         </section>
@@ -852,7 +1119,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <div className="section-head">
             <div>
               <h2>برنامهٔ کاری هفتگی</h2>
-              <p>روز و ساعت فعالیت، بازههای چهار ساعته و ظرفیت هر بازه را تنظیم کنید.</p>
+              <p>روز و ساعت فعالیت، بازه‌های چهار ساعته و ظرفیت هر بازه را تنظیم کنید.</p>
             </div>
             <span className="chip">{selected?.name ?? 'تعمیرگاهی انتخاب نشده'}</span>
           </div>
@@ -1020,9 +1287,13 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 <button
                   className="quiet"
                   type="button"
-                  onClick={() => setDays((current) => [...current, emptyDay(current.length)])}
+                  disabled={missingWeekday < 0}
+                  onClick={() => {
+                    if (missingWeekday < 0) return
+                    setDays((current) => normalizeWorkingDays([...current, emptyDay(missingWeekday)]))
+                  }}
                 >
-                  افزودن روز
+                  {missingWeekday < 0 ? 'همهٔ روزها اضافه شده‌اند' : `افزودن ${WEEKDAYS[missingWeekday]}`}
                 </button>
                 <button className="primary" type="button" onClick={() => void saveSchedule()}>
                   ذخیرهٔ برنامه
@@ -1035,8 +1306,8 @@ function App({ embedded = false }: { embedded?: boolean }) {
         <section className="section" id="slots">
           <div className="section-head">
             <div>
-              <h2>ساخت نوبتهای تقویمی</h2>
-              <p>از برنامهٔ هفتگی تعمیرگاه، نوبتهای تاریخ دار را برای یک بازه ایجاد کنید.</p>
+              <h2>ساخت نوبت‌های تقویمی</h2>
+              <p>از برنامهٔ هفتگی تعمیرگاه، نوبت‌های تاریخ‌دار را برای یک بازه ایجاد کنید.</p>
             </div>
           </div>
           <div className="range-card card">
@@ -1059,11 +1330,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
               />
             </div>
             <button className="primary" type="button" onClick={() => void generate()}>
-              ساخت نوبتها
+              ساخت نوبت‌ها
             </button>
             <div className="range-result">
               <strong>۰</strong>
-              <span>پس از ساخت نوبتها، تعداد آنها در پیام نمایش داده میشود.</span>
+              <span>پس از ساخت نوبت‌ها، تعداد آن‌ها در پیام نمایش داده می‌شود.</span>
             </div>
           </div>
         </section>
@@ -1072,20 +1343,38 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <div className="section-head">
             <div>
               <h2>تعطیلات تعمیرگاه</h2>
-              <p>تعطیلیها را بخوانید، ثبت کنید یا حذف کنید.</p>
+              <p>تعطیلات را بخوانید، ثبت یا حذف کنید.</p>
             </div>
           </div>
           <div className="section-grid">
             <div className="form-grid card" style={{ alignContent: 'start' }}>
-              <div className="field full">
-                <label htmlFor="holiday-date">تاریخ تعطیلی</label>
+              <div className="field">
+                <label htmlFor="holiday-from">از تاریخ (شمسی)</label>
                 <input
-                  id="holiday-date"
-                  type="date"
-                  value={holidayDate}
-                  onChange={(e) => setHolidayDate(e.target.value)}
+                  id="holiday-from"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  placeholder="۱۴۰۴/۰۱/۰۱"
+                  value={holidayFrom}
+                  onChange={(e) => setHolidayFrom(e.target.value)}
+                  aria-describedby="holiday-date-help"
                 />
               </div>
+              <div className="field">
+                <label htmlFor="holiday-to">تا تاریخ (شمسی)</label>
+                <input
+                  id="holiday-to"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  placeholder="۱۴۰۴/۰۱/۰۱"
+                  value={holidayTo}
+                  onChange={(e) => setHolidayTo(e.target.value)}
+                  aria-describedby="holiday-date-help"
+                />
+              </div>
+              <small className="field full" id="holiday-date-help">تاریخ‌های بازه با قالب سال/ماه/روز شمسی وارد شوند.</small>
               <div className="field full">
                 <label htmlFor="holiday-reason">علت یا توضیح</label>
                 <input
@@ -1097,21 +1386,21 @@ function App({ embedded = false }: { embedded?: boolean }) {
               </div>
               <div className="field-actions">
                 <button className="primary" type="button" onClick={() => void addHoliday()}>
-                  ثبت تعطیلی
+                  ثبت تعطیلات
                 </button>
               </div>
             </div>
             <div className="list-card card">
-              <h3>تعطیلات ثبتشده</h3>
+              <h3>تعطیلات ثبت‌شده</h3>
               <div className="holiday-list">
                 {holidays.map((holiday) => (
                   <article className="holiday card" key={holiday.id}>
                     <div className="datebox">
-                      <strong>{new Date(`${holiday.holiday_date}T00:00:00`).getDate()}</strong>
+                      <strong>{jalaliDay(holiday.holiday_date)}</strong>
                       <small>{formatDate(holiday.holiday_date)}</small>
                     </div>
                     <div>
-                      <h4>تعطیلی تعمیرگاه</h4>
+                      <h4>تعطیلات تعمیرگاه</h4>
                       <p>{holiday.reason ?? 'بدون توضیح'}</p>
                     </div>
                     <button
@@ -1128,7 +1417,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                     </button>
                   </article>
                 ))}
-                {holidays.length === 0 && <p className="api-note">تعطیلی ثبتشده وجود ندارد.</p>}
+                {holidays.length === 0 && <p className="api-note">تعطیلات ثبت‌شده‌ای وجود ندارد.</p>}
               </div>
             </div>
           </div>
@@ -1137,8 +1426,8 @@ function App({ embedded = false }: { embedded?: boolean }) {
         <section className="section" id="directory">
           <div className="section-head">
             <div>
-              <h2>فهرست عمومی تعمیرگاهها</h2>
-              <p>همهٔ کاربران تعمیرگاههای فعال را میبینند.</p>
+              <h2>فهرست عمومی تعمیرگاه‌ها</h2>
+              <p>همهٔ کاربران تعمیرگاه‌های فعال را می‌بینند.</p>
             </div>
             <span className="chip">نمایش عمومی</span>
           </div>
@@ -1154,33 +1443,28 @@ function App({ embedded = false }: { embedded?: boolean }) {
             </div>
             <div className="control">
               <label htmlFor="directory-city">شهر</label>
-              <select
+              <SearchablePicker
                 id="directory-city"
+                label="شهر"
+                options={cityOptions}
                 value={directoryCity}
-                onChange={(e) => setDirectoryCity(e.target.value)}
-              >
-                <option value="">همهٔ شهرها</option>
-                {cities.map((city) => (
-                  <option key={city.id} value={city.id}>
-                    {city.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => setDirectoryCity(typeof value === 'string' ? value : '')}
+                placeholder="جستجو یا انتخاب شهر"
+                showAllOption={false}
+              />
             </div>
             <div className="control">
               <label htmlFor="directory-specialty">تخصص</label>
-              <select
+              <SearchablePicker
                 id="directory-specialty"
+                label="تخصص"
+                options={specialtyOptions}
                 value={directorySpecialty}
-                onChange={(e) => setDirectorySpecialty(e.target.value)}
-              >
-                <option value="">همهٔ تخصصها</option>
-                {specialties.map((specialty) => (
-                  <option key={specialty.id} value={specialty.id}>
-                    {specialty.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => setDirectorySpecialty(typeof value === 'string' ? value : '')}
+                placeholder="جستجو یا انتخاب تخصص"
+                suggestFirst
+                startsWithQuery
+              />
             </div>
             <div className="control">
               <label htmlFor="directory-sort">مرتبسازی</label>
@@ -1217,7 +1501,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 onChange={(e) => setAvailabilityTo(e.target.value)}
               />
             </div>
-            <span className="help">برای هر تعمیرگاه، دکمهٔ بررسی زمانها را بزنید.</span>
+            <span className="help">برای هر تعمیرگاه، دکمهٔ بررسی زمان‌ها را بزنید.</span>
           </div>
           <div className="table-wrap card">
             <table className="table">
@@ -1226,9 +1510,9 @@ function App({ embedded = false }: { embedded?: boolean }) {
                   <th>تعمیرگاه</th>
                   <th>شهر و نشانی</th>
                   <th>مدیر</th>
-                  <th>تخصصها</th>
+                  <th>تخصص‌ها</th>
                   <th>نقشه</th>
-                  <th>زمانها</th>
+                  <th>زمان‌ها</th>
                 </tr>
               </thead>
               <tbody>
@@ -1266,7 +1550,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                         type="button"
                         onClick={() => void checkAvailability(shop.id)}
                       >
-                        بررسی زمانها
+                        بررسی زمان‌ها
                       </button>
                     </td>
                   </tr>
@@ -1295,9 +1579,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
           )}
         </section>
 
-        <p className="footer-note">
-          رابط کاربری مطابق طراحی ثبتشده و متصل به قرارداد workshops-management-api.
-        </p>
       </main>
       {message && <div className={`toast ${message.error ? 'error' : ''}`}>{message.text}</div>}
     </div>
