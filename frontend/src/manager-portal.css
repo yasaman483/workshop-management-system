@@ -184,14 +184,16 @@
   .login-panel .field{margin-bottom:14px}
 
   .topbar{position:relative}
+  .mobile-overview,.mobile-nav{display:none}
+  .mobile-nav svg,.mobile-overview svg{width:22px;height:22px;max-width:100%}
   .account-menu{position:absolute;left:28px;top:calc(100% - 5px);z-index:1100;display:grid;gap:10px;min-width:190px;padding:14px;border:1px solid var(--line);border-radius:12px;background:white;box-shadow:0 12px 30px #17344c1f}
   .account-menu strong{font-size:12px;color:var(--navy)}
   .account-menu .quiet{width:100%;min-height:36px;padding:7px 10px}
 
   @media(max-width:1050px){.app{grid-template-columns:220px minmax(0,1fr)}main{padding:26px 22px}.workshop-grid{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.hero-stat{border:0;border-top:1px solid #d5e2ed;padding:14px 0 0}.section-grid{grid-template-columns:1fr}}
   @media(max-width:700px){
-    :scope{min-width:320px;background:var(--navy)}
-    .app{position:relative;display:flex;flex-direction:column;width:min(354px,calc(100% - 36px));height:775px;min-height:0;margin:35px auto;border:1px solid #dfe8f1;border-radius:23px;overflow:hidden;background:#fff;box-shadow:0 14px 42px #031c31a8}
+    :scope{display:grid;place-items:center;min-width:320px;min-height:100dvh;padding:20px 0;background:var(--navy)}
+    .app{position:relative;display:flex;flex-direction:column;width:min(350px,calc(100% - 40px));height:min(755px,calc(100dvh - 40px));min-height:0;margin:0;border:1px solid #dfe8f1;border-radius:23px;overflow:hidden;background:#fff;box-shadow:0 14px 42px #031c31a8}
     .topbar{position:relative;top:auto;z-index:1;grid-column:auto;height:59px;min-height:59px;padding:0 11px;gap:8px;border-bottom:1px solid var(--line)}
     .brand{font-size:17px;gap:7px}.brand-mark{width:31px;height:31px;border-radius:9px;font-size:19px}
     .search{height:34px;width:auto;min-width:0;flex:1;padding:0 8px;gap:6px;border-radius:8px}.search input{font-size:9px}
