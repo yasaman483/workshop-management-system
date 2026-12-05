@@ -21,22 +21,46 @@ def valid_user_data():
 @pytest.fixture
 def db_session():
     from app.db.base import Base
-    import app.modules.auth.models 
+    import app.modules.auth.models
 
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    Base.metadata.create_all(engine)
-    TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    session = TestingSession()
+
+    from sqlalchemy import CheckConstraint
+
+    removed_constraints = []
+    for table in Base.metadata.tables.values():
+        for constraint in list(table.constraints):
+            if (
+                isinstance(constraint, CheckConstraint)
+                and "INTERVAL" in str(constraint.sqltext).upper()
+            ):
+                table.constraints.remove(constraint)
+                removed_constraints.append((table, constraint))
+
     try:
-        yield session
+        Base.metadata.create_all(engine)
+        TestingSession = sessionmaker(
+            bind=engine,
+            autoflush=False,
+            expire_on_commit=False,
+        )
+        session = TestingSession()
+        try:
+            yield session
+        finally:
+            session.close()
     finally:
-        session.close()
-        Base.metadata.drop_all(engine)
-        engine.dispose()
+        try:
+            Base.metadata.drop_all(engine)
+        finally:
+            for table, constraint in removed_constraints:
+                table.constraints.add(constraint)
+            engine.dispose()
+
 
 
 @pytest.fixture

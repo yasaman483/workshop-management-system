@@ -4,6 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.modules.bookings.models import Appointment
+from app.modules.workshops.models import TimeSlot, Workshop
 from app.modules.vehicles.models import (
     Vehicle,
     VehicleBrand,
@@ -246,3 +248,37 @@ def list_vehicle_models(
     )
 
     return list(db.scalars(statement).all())
+
+def get_vehicle_appointment_history(
+    db: Session,
+    vehicle_id: int,
+    owner_id: int,
+) -> list[dict]:
+    _get_owned_vehicle(db, vehicle_id, owner_id)
+
+    statement = (
+        select(
+            Appointment.vehicle_id.label("vehicle_id"),
+            Appointment.id.label("appointment_id"),
+            Appointment.status.label("status"),
+            Workshop.id.label("shop_id"),
+            Workshop.name.label("shop_name"),
+            TimeSlot.slot_date.label("slot_date"),
+            TimeSlot.start_time.label("start_time"),
+            TimeSlot.end_time.label("end_time"),
+            Appointment.shop_note.label("shop_note"),
+        )
+        .join(TimeSlot, TimeSlot.id == Appointment.slot_id)
+        .join(Workshop, Workshop.id == Appointment.shop_id)
+        .where(Appointment.vehicle_id == vehicle_id)
+        .order_by(
+            TimeSlot.slot_date.desc(),
+            TimeSlot.start_time.desc(),
+            Appointment.id.desc(),
+        )
+    )
+
+    return [
+        dict(row)
+        for row in db.execute(statement).mappings().all()
+    ]

@@ -1,6 +1,6 @@
-﻿from sqlalchemy import CheckConstraint, Text, UniqueConstraint
+﻿from sqlalchemy import CheckConstraint, Identity, Text, UniqueConstraint
 
-from app.modules.vehicles.models import Vehicle, VehicleModel
+from app.modules.vehicles.models import Vehicle, VehicleBrand, VehicleModel
 
 
 def test_vehicle_has_unique_id_owner_constraint():
@@ -51,3 +51,11 @@ def test_vehicle_model_unique_constraint_matches_database_schema():
         and set(item.columns.keys()) == {"brand_id", "name"}
         for item in constraints
     )
+
+
+def test_vehicle_primary_keys_use_always_identity():
+    for model in (VehicleBrand, VehicleModel, Vehicle):
+        identity = model.__table__.c.id.identity
+
+        assert isinstance(identity, Identity)
+        assert identity.always is True
