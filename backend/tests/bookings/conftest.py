@@ -1,6 +1,8 @@
-import pytest
 from datetime import date, time, timedelta
-from sqlalchemy import CheckConstraint, create_engine
+from pathlib import Path
+
+import pytest
+from sqlalchemy import CheckConstraint, create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -80,7 +82,21 @@ def db_session():
         })
 
         test_engine = create_engine(test_url, pool_pre_ping=True)
-        Base.metadata.create_all(test_engine)
+
+        schema_path = (
+            Path(__file__).resolve().parents[3]
+            / "database"
+            / "init"
+            / "01-schema.sql"
+        )
+
+        with test_engine.begin() as connection:
+            # Preserve literal % operators and PL/pgSQL messages in the SQL file.
+            # Psycopg must receive the script without a parameter mapping.
+            connection.exec_driver_sql(
+                schema_path.read_text(encoding="utf-8"),
+                execution_options={"no_parameters": True},
+            )
 
         TestingSession = sessionmaker(
             bind=test_engine, autoflush=False, expire_on_commit=False
@@ -343,4 +359,75 @@ def booking_context(db_session, create_user):
         "slot": slot,
         "make_vehicle": make_vehicle,
         "make_slot": make_slot,
+    }
+
+
+@pytest.fixture
+def postgres_booking_context(db_session):
+    """Seed committed data that satisfies the production SQL constraints."""
+    engine = db_session.get_bind()
+    with engine.begin() as connection:
+        user_ids = []
+        for phone, role in [
+            ("09121111111", "CUSTOMER"),
+            ("09122222222", "SHOP_MANAGER"),
+        ]:
+            user_ids.append(connection.execute(text("""
+                INSERT INTO user_account
+                    (first_name, last_name, phone, password_hash, role)
+                VALUES ('Booking', 'Test', :phone, 'unused', :role)
+                RETURNING id
+            """), {"phone": phone, "role": role}).scalar_one())
+        customer_id, manager_id = user_ids
+        province_id = connection.execute(text("""
+            INSERT INTO province (name) VALUES ('Test province') RETURNING id
+        """)).scalar_one()
+        city_id = connection.execute(text("""
+            INSERT INTO city (province_id, name)
+            VALUES (:province_id, 'Test city') RETURNING id
+        """), {"province_id": province_id}).scalar_one()
+        shop_id = connection.execute(text("""
+            INSERT INTO workshop
+                (manager_id, name, phone, city_id, address, latitude, longitude)
+            VALUES
+                (:manager_id, 'Test workshop', '02112345678', :city_id,
+                 'Test address', 35.7, 51.4)
+            RETURNING id
+        """), {"manager_id": manager_id, "city_id": city_id}).scalar_one()
+        brand_id = connection.execute(text("""
+            INSERT INTO vehicle_brand (name) VALUES ('Test brand') RETURNING id
+        """)).scalar_one()
+        model_id = connection.execute(text("""
+            INSERT INTO vehicle_model (brand_id, name, vehicle_type)
+            VALUES (:brand_id, 'Test model', 'CAR') RETURNING id
+        """), {"brand_id": brand_id}).scalar_one()
+        vehicle_ids = [
+            connection.execute(text("""
+                INSERT INTO vehicle
+                    (owner_id, model_id, plate_left, plate_letter,
+                     plate_serial, plate_region)
+                VALUES (:owner_id, :model_id, '12', 'ب', :serial, '67')
+                RETURNING id
+            """), {
+                "owner_id": customer_id, "model_id": model_id, "serial": serial,
+            }).scalar_one()
+            for serial in ("345", "346")
+        ]
+        slot_ids = [
+            connection.execute(text("""
+                INSERT INTO time_slot
+                    (shop_id, slot_date, start_time, end_time, capacity)
+                VALUES (:shop_id,
+                        (now() AT TIME ZONE 'Asia/Tehran')::date + :days,
+                        '08:00', '12:00', 1)
+                RETURNING id
+            """), {"shop_id": shop_id, "days": days}).scalar_one()
+            for days in (3, 4)
+        ]
+    return {
+        "engine": engine,
+        "customer_id": customer_id,
+        "shop_id": shop_id,
+        "vehicle_ids": vehicle_ids,
+        "slot_ids": slot_ids,
     }

@@ -1,10 +1,91 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from app.modules.bookings import service
 from app.modules.bookings.models import Appointment, AppointmentStatus
 from app.modules.workshops.models import SlotStatus
+
+
+def _freeze_service_time(monkeypatch, instant):
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr(service, "datetime", FrozenDateTime)
+
+
+@pytest.mark.parametrize("operation", ["create", "reschedule"])
+@pytest.mark.parametrize("offset_us", [-1, 0, 1])
+def test_booking_start_boundary(booking_context, db_session, monkeypatch, operation, offset_us):
+    context = booking_context
+    target = context["slot"]
+    if operation == "reschedule":
+        source = context["make_slot"]()
+        appointment = service.create_appointment(
+            db_session, context["customer"].id, context["vehicle"].id, source.id, None,
+        )
+    start = datetime.combine(target.slot_date, target.start_time, ZoneInfo("Asia/Tehran"))
+    _freeze_service_time(monkeypatch, start + timedelta(microseconds=offset_us))
+
+    def book():
+        if operation == "create":
+            return service.create_appointment(
+                db_session, context["customer"].id, context["vehicle"].id, target.id, None,
+            )
+        return service.reschedule_appointment(
+            db_session, context["customer"].id, appointment.id, target.id,
+        )
+
+    if offset_us < 0:
+        assert book().slot_id == target.id
+    else:
+        with pytest.raises(service.SlotUnavailableError):
+            book()
+        if operation == "reschedule":
+            db_session.refresh(appointment)
+            assert appointment.slot_id == source.id
+
+
+@pytest.mark.parametrize("operation", ["cancel", "reschedule"])
+@pytest.mark.parametrize("offset_us", [-1, 0, 1])
+def test_change_deadline_boundary(booking_context, db_session, monkeypatch, operation, offset_us):
+    context = booking_context
+    appointment = service.create_appointment(
+        db_session, context["customer"].id, context["vehicle"].id, context["slot"].id, None,
+    )
+    target = context["make_slot"]()
+    start = datetime.combine(
+        context["slot"].slot_date, context["slot"].start_time, ZoneInfo("Asia/Tehran"),
+    )
+    boundary = start - timedelta(hours=context["workshop"].change_deadline_hours)
+    _freeze_service_time(monkeypatch, boundary + timedelta(microseconds=offset_us))
+
+    def change():
+        if operation == "cancel":
+            return service.cancel_appointment(db_session, context["customer"].id, appointment.id)
+        return service.reschedule_appointment(
+            db_session, context["customer"].id, appointment.id, target.id,
+        )
+
+    if offset_us <= 0:
+        result = change()
+        if operation == "cancel":
+            assert result.status == AppointmentStatus.CANCELLED
+        else:
+            assert result.slot_id == target.id
+    else:
+        expected = (
+            service.AppointmentNotCancellableError if operation == "cancel"
+            else service.AppointmentNotReschedulableError
+        )
+        with pytest.raises(expected):
+            change()
+        db_session.refresh(appointment)
+        assert appointment.status == AppointmentStatus.BOOKED
+        assert appointment.slot_id == context["slot"].id
 
 
 def test_create_appointment_saves_booking(booking_context, db_session):

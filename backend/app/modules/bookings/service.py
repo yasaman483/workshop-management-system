@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modules.bookings.models import Appointment, AppointmentStatus
@@ -121,8 +121,15 @@ def create_appointment(
         db.add(appointment)
         db.commit()
         db.refresh(appointment)
-    except IntegrityError as exc:
+    except DBAPIError as exc:
         db.rollback()
+
+        # The slot can start between the Python check and the SQL trigger.
+        if getattr(exc.orig, "sqlstate", None) == "CR003":
+            raise SlotUnavailableError() from exc
+
+        if not isinstance(exc, IntegrityError):
+            raise
 
         active_appointment = db.scalar(
             select(Appointment.id).where(
@@ -166,11 +173,15 @@ def cancel_appointment(
     appointment_id: int,
     cancel_reason: str | None = None,
 ) -> Appointment:
+    # Share the rescheduling lock so cancellation uses the latest status and slot.
     appointment = db.scalar(
-        select(Appointment).where(
+        select(Appointment)
+        .where(
             Appointment.id == appointment_id,
             Appointment.customer_id == customer_id,
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
 
     if appointment is None:
@@ -219,11 +230,16 @@ def reschedule_appointment(
     appointment_id: int,
     new_slot_id: int,
 ) -> Appointment:
+    # Serialize changes to this appointment before checking status or deadline.
+    # Refresh any ORM-cached instance after waiting for a concurrent writer.
     appointment = db.scalar(
-        select(Appointment).where(
+        select(Appointment)
+        .where(
             Appointment.id == appointment_id,
             Appointment.customer_id == customer_id,
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
 
     if appointment is None:
@@ -297,8 +313,10 @@ def reschedule_appointment(
     try:
         db.commit()
         db.refresh(appointment)
-    except IntegrityError:
+    except DBAPIError as exc:
         db.rollback()
+        if getattr(exc.orig, "sqlstate", None) == "CR003":
+            raise SlotUnavailableError() from exc
         raise
 
     return appointment
