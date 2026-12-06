@@ -9,9 +9,14 @@ from app.modules.auth.schemas import UserResponse
 
 from app.modules.admin import repository
 from app.modules.admin import service as admin_service
-from app.modules.admin.exceptions import (CannotDeactivateSelfError, UserNotFoundError, WorkshopNotFoundError, SpecialtyInUseError,SpecialtyNameTakenError, SpecialtyNotFoundError)
+from app.modules.admin.exceptions import (CannotDeactivateSelfError, UserNotFoundError, WorkshopNotFoundError, 
+                                          SpecialtyInUseError,SpecialtyNameTakenError, SpecialtyNotFoundError, 
+                                          BrandNameTakenError, BrandNotFoundError, BrandInUseError, 
+                                          ModelNotFoundError, ModelNameTakenError, ModelInUseError)
 from app.modules.admin.dependencies import require_admin
-from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse, AdminWorkshop, WorkshopDeactivate, SpecialtyCreate, SpecialtyOut, SpecialtyUpdate)
+from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse,
+                                        AdminWorkshop, WorkshopDeactivate, SpecialtyCreate, SpecialtyOut, 
+                                        SpecialtyUpdate, BrandOut, BrandCreate, VehicleModelOut, VehicleModelCreate)
 
 router = APIRouter(
     prefix="/admin",
@@ -178,5 +183,76 @@ def delete_specialty(specialty_id: int, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Specialty is used by one or more workshops; deactivate it instead",
+        ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+def _brand_not_found() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle brand not found"
+    )
+
+
+@router.post(
+    "/vehicle-brands",
+    response_model=BrandOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_brand(data: BrandCreate, db: Session = Depends(get_db)):
+    try:
+        return admin_service.create_brand(db, name=data.name)
+    except BrandNameTakenError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A vehicle brand with this name already exists",
+        ) from None
+
+
+@router.delete("/vehicle-brands/{brand_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_brand(brand_id: int, db: Session = Depends(get_db)):
+    try:
+        admin_service.delete_brand(db, brand_id=brand_id)
+    except BrandNotFoundError:
+        raise _brand_not_found() from None
+    except BrandInUseError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Brand still has models; delete its models first",
+        ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/vehicle-brands/{brand_id}/models",
+    response_model=VehicleModelOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_vehicle_model(
+    brand_id: int, data: VehicleModelCreate, db: Session = Depends(get_db)
+):
+    try:
+        return admin_service.create_vehicle_model(
+            db, brand_id=brand_id, name=data.name, vehicle_type=data.vehicle_type
+        )
+    except BrandNotFoundError:
+        raise _brand_not_found() from None
+    except ModelNameTakenError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This brand already has a model with this name",
+        ) from None
+
+
+@router.delete("/vehicle-models/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_vehicle_model(model_id: int, db: Session = Depends(get_db)):
+    try:
+        admin_service.delete_vehicle_model(db, model_id=model_id)
+    except ModelNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle model not found"
+        ) from None
+    except ModelInUseError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Model is used by one or more vehicles",
         ) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)

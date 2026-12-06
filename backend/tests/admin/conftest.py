@@ -112,3 +112,74 @@ def link_specialty(db_session):
         return link
 
     return _link
+
+@pytest.fixture
+def create_brand(db_session):
+    from app.modules.vehicles.models import VehicleBrand
+
+    counter = 0
+
+    def _create(name=None):
+        nonlocal counter
+        counter += 1
+        brand = VehicleBrand(name=name or f"برند آزمایشی {counter}")
+        db_session.add(brand)
+        db_session.commit()
+        db_session.refresh(brand)
+        return brand
+
+    return _create
+
+
+@pytest.fixture
+def create_vehicle_model(db_session, create_brand):
+    from app.modules.vehicles.models import VehicleModel, VehicleType
+
+    counter = 0
+
+    def _create(brand=None, name=None, vehicle_type=VehicleType.CAR):
+        nonlocal counter
+        counter += 1
+        if brand is None:
+            brand = create_brand()
+        model = VehicleModel(
+            brand_id=brand.id,
+            name=name or f"مدل آزمایشی {counter}",
+            vehicle_type=vehicle_type,
+        )
+        db_session.add(model)
+        db_session.commit()
+        db_session.refresh(model)
+        return model
+
+    return _create
+
+
+@pytest.fixture
+def create_vehicle(db_session, create_user, create_vehicle_model):
+    from app.modules.vehicles.models import Vehicle
+
+    counter = 0
+
+    def _create(model=None, owner=None, deleted_at=None):
+        nonlocal counter
+        counter += 1
+        if owner is None:
+            owner = create_user(phone=f"0914{counter:07d}")
+        if model is None:
+            model = create_vehicle_model()
+        vehicle = Vehicle(
+            owner_id=owner.id,
+            model_id=model.id,
+            plate_left="12",
+            plate_letter="الف",
+            plate_serial=f"{counter:03d}",
+            plate_region="67",
+            deleted_at=deleted_at,
+        )
+        db_session.add(vehicle)
+        db_session.commit()
+        db_session.refresh(vehicle)
+        return vehicle
+
+    return _create

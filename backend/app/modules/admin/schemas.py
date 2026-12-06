@@ -8,6 +8,8 @@ from datetime import datetime
 from typing import Annotated
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from app.modules.vehicles.models import VehicleType
+
 
 class AdminCreate(UserBase):
     pass
@@ -78,3 +80,36 @@ class SpecialtyOut(BaseModel):
     id: int
     name: str
     is_active: bool
+
+
+BrandName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
+]
+VehicleModelName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
+
+
+class BrandCreate(BaseModel):
+    name: BrandName
+
+
+class BrandOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+
+
+class VehicleModelCreate(BaseModel):
+    name: VehicleModelName
+    vehicle_type: VehicleType
+
+
+class VehicleModelOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    brand_id: int
+    name: str
+    vehicle_type: VehicleType

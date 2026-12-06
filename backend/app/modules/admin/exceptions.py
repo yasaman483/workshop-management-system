@@ -18,3 +18,26 @@ class SpecialtyNameTakenError(Exception):
 
 class SpecialtyInUseError(Exception):
     pass
+
+class BrandNotFoundError(Exception):
+    pass
+
+
+class BrandNameTakenError(Exception):
+    pass
+
+
+class BrandInUseError(Exception):
+    pass
+
+
+class ModelNotFoundError(Exception):
+    pass
+
+
+class ModelNameTakenError(Exception):
+    pass
+
+
+class ModelInUseError(Exception):
+    pass
