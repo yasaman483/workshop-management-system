@@ -1,3 +1,6 @@
+from datetime import datetime, timezone
+from decimal import Decimal
+
 import pytest
 
 from app.core.security import create_access_token
@@ -27,3 +30,53 @@ def auth_header():
         return {"Authorization": f"Bearer {token}"}
 
     return _header
+
+
+@pytest.fixture
+def create_city(db_session):
+    from app.modules.workshops.models import City
+
+    def _create(name="تهران"):
+        city = City(name=name)
+        db_session.add(city)
+        db_session.commit()
+        db_session.refresh(city)
+        return city
+
+    return _create
+
+
+@pytest.fixture
+def create_workshop(db_session, create_user, create_city):
+    from app.modules.workshops.models import Workshop
+
+    counter = 0
+
+    def _create(manager=None, city=None, name=None, is_active=True):
+        nonlocal counter
+        counter += 1
+        if manager is None:
+            manager = create_user(
+                phone=f"0913{counter:07d}", role=UserRole.SHOP_MANAGER
+            )
+        if city is None:
+            city = create_city(name=f"شهر {counter}")
+
+        shop = Workshop(
+            manager_id=manager.id,
+            name=name or f"تعمیرگاه {counter}",
+            phone="02112345678",
+            city_id=city.id,
+            address="تهران، خیابان آزمایش",
+            latitude=Decimal("35.700000"),
+            longitude=Decimal("51.400000"),
+            is_active=is_active,
+            deactivated_at=None if is_active else datetime.now(timezone.utc),
+            deactivation_reason=None if is_active else "دلیل قبلی",
+        )
+        db_session.add(shop)
+        db_session.commit()
+        db_session.refresh(shop)
+        return shop
+
+    return _create

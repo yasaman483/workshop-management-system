@@ -1,9 +1,14 @@
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.modules.admin.exceptions import CannotDeactivateSelfError, UserNotFoundError
+from app.modules.admin.exceptions import (
+    CannotDeactivateSelfError,
+    UserNotFoundError,
+    WorkshopNotFoundError,)
 from app.modules.auth.models import RefreshToken, User
 from app.modules.auth.service import utcnow
+
+from app.modules.workshops.models import Workshop
 
 
 def _get_user_or_raise(db: Session, user_id: int) -> User:
@@ -35,3 +40,32 @@ def activate_user(db: Session, *, user_id: int) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def _get_workshop_or_raise(db: Session, workshop_id: int) -> Workshop:
+    shop = db.get(Workshop, workshop_id)
+    if shop is None:
+        raise WorkshopNotFoundError()
+    return shop
+
+
+def deactivate_workshop(db: Session, *, workshop_id: int, reason: str) -> Workshop:
+    shop = _get_workshop_or_raise(db, workshop_id)
+    if shop.is_active:
+        shop.is_active = False
+        shop.deactivated_at = utcnow()
+        shop.deactivation_reason = reason
+        db.commit()
+        db.refresh(shop)
+    return shop
+
+
+def activate_workshop(db: Session, *, workshop_id: int) -> Workshop:
+    shop = _get_workshop_or_raise(db, workshop_id)
+    if not shop.is_active:
+        shop.is_active = True
+        shop.deactivated_at = None
+        shop.deactivation_reason = None
+        db.commit()
+        db.refresh(shop)
+    return shop

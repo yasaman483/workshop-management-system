@@ -2,8 +2,6 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.modules.admin.dependencies import require_admin
-from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse)
 from app.modules.auth import service as auth_service
 from app.modules.auth.exceptions import PhoneAlreadyExistsError
 from app.modules.auth.models import User, UserRole
@@ -11,7 +9,9 @@ from app.modules.auth.schemas import UserResponse
 
 from app.modules.admin import repository
 from app.modules.admin import service as admin_service
-from app.modules.admin.exceptions import CannotDeactivateSelfError, UserNotFoundError
+from app.modules.admin.exceptions import CannotDeactivateSelfError, UserNotFoundError, WorkshopNotFoundError
+from app.modules.admin.dependencies import require_admin
+from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse, AdminWorkshop, WorkshopDeactivate)
 
 router = APIRouter(
     prefix="/admin",
@@ -96,4 +96,30 @@ def activate_user(user_id: int, db: Session = Depends(get_db)):
     except UserNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        ) from None
+
+
+@router.post("/workshops/{workshop_id}/deactivate", response_model=AdminWorkshop)
+def deactivate_workshop(
+    workshop_id: int,
+    data: WorkshopDeactivate,
+    db: Session = Depends(get_db),
+):
+    try:
+        return admin_service.deactivate_workshop(
+            db, workshop_id=workshop_id, reason=data.reason
+        )
+    except WorkshopNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Workshop not found"
+        ) from None
+
+
+@router.post("/workshops/{workshop_id}/activate", response_model=AdminWorkshop)
+def activate_workshop(workshop_id: int, db: Session = Depends(get_db)):
+    try:
+        return admin_service.activate_workshop(db, workshop_id=workshop_id)
+    except WorkshopNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Workshop not found"
         ) from None

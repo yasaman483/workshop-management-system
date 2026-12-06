@@ -4,3 +4,6 @@ class UserNotFoundError(Exception):
 
 class CannotDeactivateSelfError(Exception):
     pass
+
+class WorkshopNotFoundError(Exception):
+    pass
