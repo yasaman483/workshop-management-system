@@ -1,6 +1,7 @@
 ﻿import enum
 
 from sqlalchemy import (
+    Identity,
     BigInteger,
     CheckConstraint,
     Computed,
@@ -35,7 +36,7 @@ class VehicleType(str, enum.Enum):
 class VehicleBrand(Base):
     __tablename__ = "vehicle_brand"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True)
     name: Mapped[str] = mapped_column(String(60), unique=True, nullable=False)
 
     models: Mapped[list["VehicleModel"]] = relationship(back_populates="brand")
@@ -52,7 +53,7 @@ class VehicleModel(Base):
         ),
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True)
     brand_id: Mapped[int] = mapped_column(
         ForeignKey("vehicle_brand.id"),
         nullable=False,
@@ -97,7 +98,7 @@ class Vehicle(Base):
         ).ddl_if(dialect="postgresql"),
     )
 
-    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+    id: Mapped[int] = mapped_column(BigIntPK, Identity(always=True), primary_key=True)
     owner_id: Mapped[int] = mapped_column(
         BigIntPK,
         ForeignKey("user_account.id"),

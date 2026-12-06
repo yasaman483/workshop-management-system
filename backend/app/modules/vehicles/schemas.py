@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+﻿from datetime import date, datetime, time
 from typing import Annotated
 
 from pydantic import (
@@ -11,6 +11,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.modules.bookings.models import AppointmentStatus
 from app.modules.vehicles.models import VehicleType
 from app.modules.vehicles.validators import (
     IRANIAN_PLATE_LETTERS,
@@ -123,3 +124,15 @@ class VehicleModelResponse(BaseModel):
     brand_id: int
     name: str
     vehicle_type: VehicleType
+
+
+class VehicleAppointmentHistoryResponse(BaseModel):
+    vehicle_id: int
+    appointment_id: int
+    status: AppointmentStatus
+    shop_id: int
+    shop_name: str
+    slot_date: date
+    start_time: time
+    end_time: time
+    shop_note: str | None

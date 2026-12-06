@@ -1,4 +1,4 @@
-﻿import importlib.util
+import importlib.util
 from pathlib import Path
 
 import pytest
@@ -11,7 +11,7 @@ MIGRATION_PATH = (
     Path(__file__).resolve().parents[2]
     / "alembic"
     / "versions"
-    / "0002_seed_vehicle_catalog.py"
+    / "0003_seed_vehicle_catalog.py"
 )
 
 spec = importlib.util.spec_from_file_location(

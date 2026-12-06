@@ -6,6 +6,7 @@ from app.modules.auth.dependencies import get_current_user, require_role
 from app.modules.auth.models import User, UserRole
 from app.modules.vehicles import service
 from app.modules.vehicles.schemas import (
+    VehicleAppointmentHistoryResponse,
     VehicleBrandResponse,
     VehicleCreate,
     VehicleModelResponse,
@@ -85,6 +86,26 @@ def get_vehicle(
 ):
     try:
         return service.get_vehicle(db, vehicle_id, user.id)
+    except service.VehicleNotFoundError as exc:
+        raise _handle_service_error(exc) from exc
+
+
+@router.get(
+    "/vehicles/{vehicle_id}/appointment-history",
+    response_model=list[VehicleAppointmentHistoryResponse],
+)
+def get_vehicle_appointment_history(
+    vehicle_id: int,
+    user: User = Depends(require_role(UserRole.CUSTOMER)),
+    db: Session = Depends(get_db),
+):
+    """Retrieve the authenticated customer's appointment history for a vehicle."""
+    try:
+        return service.get_vehicle_appointment_history(
+            db,
+            vehicle_id,
+            user.id,
+        )
     except service.VehicleNotFoundError as exc:
         raise _handle_service_error(exc) from exc
 

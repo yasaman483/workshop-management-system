@@ -295,8 +295,8 @@ BEGIN
     IF v_slot.status <> 'OPEN' THEN
         RAISE EXCEPTION 'time slot % is blocked', NEW.slot_id USING ERRCODE = 'CR002';
     END IF;
-    IF (v_slot.slot_date + v_slot.end_time) <= (now() AT TIME ZONE 'Asia/Tehran') THEN
-        RAISE EXCEPTION 'time slot % is in the past', NEW.slot_id USING ERRCODE = 'CR003';
+    IF (v_slot.slot_date + v_slot.start_time) <= (clock_timestamp() AT TIME ZONE 'Asia/Tehran') THEN
+        RAISE EXCEPTION 'time slot % has already started', NEW.slot_id USING ERRCODE = 'CR003';
     END IF;
 
     SELECT count(*) INTO v_booked
@@ -313,6 +313,28 @@ END $$;
 CREATE TRIGGER trg_appointment_capacity
     BEFORE INSERT OR UPDATE OF slot_id, status ON appointment
     FOR EACH ROW EXECUTE FUNCTION fn_guard_slot_capacity();
+
+CREATE FUNCTION fn_guard_capacity_reduction() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    v_booked INT;
+BEGIN
+    -- UPDATE already holds the slot row lock used by booking inserts.
+    SELECT count(*) INTO v_booked
+      FROM appointment
+     WHERE slot_id = OLD.id AND status = 'BOOKED';
+
+    IF NEW.capacity < v_booked THEN
+        RAISE EXCEPTION 'time slot % has % bookings; capacity cannot be reduced to %',
+            OLD.id, v_booked, NEW.capacity USING ERRCODE = 'CR004';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_slot_capacity_reduction
+    BEFORE UPDATE OF capacity ON time_slot
+    FOR EACH ROW
+    WHEN (NEW.capacity > 0 AND NEW.capacity < OLD.capacity)
+    EXECUTE FUNCTION fn_guard_capacity_reduction();
 
 
 CREATE TABLE review (
