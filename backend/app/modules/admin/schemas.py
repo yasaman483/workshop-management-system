@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.modules.auth.models import UserRole
 from app.modules.auth.schemas import UserBase, UserResponse
@@ -50,3 +50,31 @@ class AdminWorkshop(BaseModel):
     is_active: bool
     deactivated_at: datetime | None = None
     deactivation_reason: str | None = None
+
+
+SpecialtyName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
+
+
+class SpecialtyCreate(BaseModel):
+    name: SpecialtyName
+
+
+class SpecialtyUpdate(BaseModel):
+    name: SpecialtyName | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self):
+        if self.name is None and self.is_active is None:
+            raise ValueError("Provide at least one of: name, is_active")
+        return self
+
+
+class SpecialtyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    is_active: bool

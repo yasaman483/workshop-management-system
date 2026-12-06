@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -9,9 +9,9 @@ from app.modules.auth.schemas import UserResponse
 
 from app.modules.admin import repository
 from app.modules.admin import service as admin_service
-from app.modules.admin.exceptions import CannotDeactivateSelfError, UserNotFoundError, WorkshopNotFoundError
+from app.modules.admin.exceptions import (CannotDeactivateSelfError, UserNotFoundError, WorkshopNotFoundError, SpecialtyInUseError,SpecialtyNameTakenError, SpecialtyNotFoundError)
 from app.modules.admin.dependencies import require_admin
-from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse, AdminWorkshop, WorkshopDeactivate)
+from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse, AdminWorkshop, WorkshopDeactivate, SpecialtyCreate, SpecialtyOut, SpecialtyUpdate)
 
 router = APIRouter(
     prefix="/admin",
@@ -123,3 +123,60 @@ def activate_workshop(workshop_id: int, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Workshop not found"
         ) from None
+
+def _specialty_not_found() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="Specialty not found"
+    )
+
+
+def _specialty_name_taken() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="A specialty with this name already exists",
+    )
+
+
+@router.get("/specialties", response_model=list[SpecialtyOut])
+def read_specialties(is_active: bool | None = None, db: Session = Depends(get_db)):
+    return admin_service.list_specialties(db, is_active=is_active)
+
+
+@router.post(
+    "/specialties",
+    response_model=SpecialtyOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_specialty(data: SpecialtyCreate, db: Session = Depends(get_db)):
+    try:
+        return admin_service.create_specialty(db, name=data.name)
+    except SpecialtyNameTakenError:
+        raise _specialty_name_taken() from None
+
+
+@router.patch("/specialties/{specialty_id}", response_model=SpecialtyOut)
+def update_specialty(
+    specialty_id: int, data: SpecialtyUpdate, db: Session = Depends(get_db)
+):
+    try:
+        return admin_service.update_specialty(
+            db, specialty_id=specialty_id, name=data.name, is_active=data.is_active
+        )
+    except SpecialtyNotFoundError:
+        raise _specialty_not_found() from None
+    except SpecialtyNameTakenError:
+        raise _specialty_name_taken() from None
+
+
+@router.delete("/specialties/{specialty_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_specialty(specialty_id: int, db: Session = Depends(get_db)):
+    try:
+        admin_service.delete_specialty(db, specialty_id=specialty_id)
+    except SpecialtyNotFoundError:
+        raise _specialty_not_found() from None
+    except SpecialtyInUseError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Specialty is used by one or more workshops; deactivate it instead",
+        ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
