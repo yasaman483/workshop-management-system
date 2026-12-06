@@ -106,3 +106,10 @@ def client(db_session):
     with TestClient(app, base_url="https://testserver") as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+@pytest.fixture(autouse=True)
+def _no_fixed_admin_by_default(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ADMIN_PHONE", None)
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", None)
