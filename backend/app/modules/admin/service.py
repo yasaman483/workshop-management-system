@@ -13,7 +13,8 @@ from app.modules.admin.exceptions import (
     BrandNotFoundError,
     ModelInUseError,
     ModelNameTakenError,
-    ModelNotFoundError, )
+    ModelNotFoundError, 
+    CannotDeactivateFixedAdminError)
 from app.modules.auth.models import RefreshToken, User
 from app.modules.auth.service import utcnow
 
@@ -22,6 +23,8 @@ from app.modules.workshops.models import Workshop, Specialty, WorkshopSpecialty
 from sqlalchemy.exc import IntegrityError
 
 from app.modules.vehicles.models import (Vehicle, VehicleBrand, VehicleModel, VehicleType)
+
+from app.modules.auth.fixed_admin import get_fixed_admin_phone
 
 
 def _get_user_or_raise(db: Session, user_id: int) -> User:
@@ -36,6 +39,11 @@ def deactivate_user(db: Session, *, actor: User, user_id: int) -> User:
     if user.id == actor.id:
         raise CannotDeactivateSelfError()
 
+    if user.id == actor.id:
+        raise CannotDeactivateSelfError()
+    if user.phone == get_fixed_admin_phone():
+        raise CannotDeactivateFixedAdminError()
+    
     user.is_active = False
     db.execute(
         update(RefreshToken)

@@ -147,3 +147,55 @@ def test_activate_missing_user_returns_404(client, admin_user, auth_header):
 @pytest.mark.parametrize("action", ["activate", "deactivate"])
 def test_non_integer_user_id_returns_422(client, admin_user, auth_header, action):
     assert _post(client, admin_user, auth_header, "abc", action).status_code == 422
+
+def test_fixed_admin_cannot_be_deactivated_by_another_admin(
+    client, db_session, create_user, admin_user, auth_header, monkeypatch
+):
+    from app.core.config import settings
+
+    fixed = create_user(phone="09127770009", role=UserRole.ADMIN)
+    monkeypatch.setattr(settings, "ADMIN_PHONE", "09127770009")
+
+    response = _post(client, admin_user, auth_header, fixed.id, "deactivate")
+
+    assert response.status_code == 409
+    db_session.refresh(fixed)
+    assert fixed.is_active is True
+
+
+def test_fixed_admin_phone_in_persian_digits_is_still_protected(
+    client, create_user, admin_user, auth_header, monkeypatch
+):
+    from app.core.config import settings
+
+    fixed = create_user(phone="09127770009", role=UserRole.ADMIN)
+    monkeypatch.setattr(settings, "ADMIN_PHONE", "۰۹۱۲۷۷۷۰۰۰۹")
+
+    response = _post(client, admin_user, auth_header, fixed.id, "deactivate")
+
+    assert response.status_code == 409
+
+
+def test_other_admins_can_still_be_deactivated_when_a_fixed_admin_is_configured(
+    client, create_user, admin_user, auth_header, monkeypatch
+):
+    from app.core.config import settings
+
+    other_admin = create_user(phone="09127770003", role=UserRole.ADMIN)
+    monkeypatch.setattr(settings, "ADMIN_PHONE", "09127770009")
+
+    response = _post(client, admin_user, auth_header, other_admin.id, "deactivate")
+
+    assert response.status_code == 200
+    assert response.json()["is_active"] is False
+
+
+def test_fixed_admin_is_unaffected_by_activate(
+    client, create_user, admin_user, auth_header, monkeypatch
+):
+    from app.core.config import settings
+
+    fixed = create_user(phone="09127770009", role=UserRole.ADMIN)
+    monkeypatch.setattr(settings, "ADMIN_PHONE", "09127770009")
+
+    assert _post(client, admin_user, auth_header, fixed.id, "activate").status_code == 200

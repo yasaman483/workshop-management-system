@@ -12,7 +12,7 @@ from app.modules.admin import service as admin_service
 from app.modules.admin.exceptions import (CannotDeactivateSelfError, UserNotFoundError, WorkshopNotFoundError, 
                                           SpecialtyInUseError,SpecialtyNameTakenError, SpecialtyNotFoundError, 
                                           BrandNameTakenError, BrandNotFoundError, BrandInUseError, 
-                                          ModelNotFoundError, ModelNameTakenError, ModelInUseError)
+                                          ModelNotFoundError, ModelNameTakenError, ModelInUseError, CannotDeactivateFixedAdminError)
 from app.modules.admin.dependencies import require_admin
 from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse,
                                         AdminWorkshop, WorkshopDeactivate, SpecialtyCreate, SpecialtyOut, 
@@ -91,6 +91,11 @@ def deactivate_user(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Admins cannot deactivate their own account",
+        ) from None
+    except CannotDeactivateFixedAdminError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The built-in admin account cannot be deactivated",
         ) from None
 
 

@@ -41,3 +41,6 @@ class ModelNameTakenError(Exception):
 
 class ModelInUseError(Exception):
     pass
+
+class CannotDeactivateFixedAdminError(Exception):
+    pass
