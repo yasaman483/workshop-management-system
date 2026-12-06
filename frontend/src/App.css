@@ -1,0 +1,24 @@
+.workshop-marker {
+  background: transparent;
+  border: 0;
+}
+.workshop-marker span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50% 50% 50% 0;
+  background: #082f51;
+  color: white;
+  font-size: 18px;
+  transform: rotate(-45deg);
+  box-shadow: 0 4px 12px #082f5160;
+}
+.workshop-marker-tip {
+  display: block;
+  transform: rotate(45deg);
+}
+.leaflet-container {
+  font-family: inherit;
+  direction: ltr;
+}

@@ -11,12 +11,24 @@ function Promo({ compact }) {
   </aside>;
 }
 
+function PasswordVisibilityButton({ visible, onToggle }) {
+  return <button type="button" className="password-toggle" aria-label={visible ? 'پنهان‌کردن رمز عبور' : 'نمایش رمز عبور'} aria-pressed={visible} onClick={onToggle}>
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 12s3.7-7 10-7 10 7 10 7-3.7 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      {visible && <path d="m4 4 16 16" />}
+    </svg>
+  </button>;
+}
+
 export default function Auth({ signup, navigate }) {
   const { login, loading } = useSession();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [modal, setModal] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [remembered] = useState(() => { try { const phone = localStorage.getItem('makamen.remembered') || ''; return /^09\d{9}$/.test(phone) ? phone : ''; } catch { return ''; } });
 
   async function submit(event) {
@@ -46,7 +58,7 @@ export default function Auth({ signup, navigate }) {
     let accountCreated = false;
     try {
       if (signup) {
-        await api.register({ first_name: data.firstName.trim(), last_name: data.lastName.trim(), phone, password: data.password });
+        await api.register({ first_name: data.firstName.trim(), last_name: data.lastName.trim(), phone, password: data.password, role: data.role });
         accountCreated = true;
       }
       const profile = await login(phone, data.password);
@@ -66,8 +78,15 @@ export default function Auth({ signup, navigate }) {
     <form className="auth-form" onSubmit={submit}>
       {signup && <div className="name-fields"><input name="firstName" aria-label="نام" placeholder="نام" autoComplete="given-name" required maxLength={60} /><input name="lastName" aria-label="نام خانوادگی" placeholder="نام خانوادگی" autoComplete="family-name" required maxLength={60} /></div>}
       <input name="phone" type="tel" inputMode="tel" aria-label="شماره تلفن" placeholder="شماره تلفن" autoComplete={signup ? 'tel' : 'username'} defaultValue={signup ? '' : remembered} required maxLength={11} />
-      <input name="password" type="password" aria-label="رمز عبور" placeholder="رمز عبور" autoComplete={signup ? 'new-password' : 'current-password'} required minLength={signup ? 8 : 1} maxLength={64} />
-      {signup && <input name="confirmPassword" type="password" aria-label="تکرار رمز عبور" placeholder="تکرار رمز عبور" autoComplete="new-password" required minLength={8} maxLength={64} />}
+      {signup && <select name="role" aria-label="نوع حساب" defaultValue="CUSTOMER"><option value="CUSTOMER">مالک خودرو</option><option value="SHOP_MANAGER">مدیر تعمیرگاه</option></select>}
+      <div className="password-field">
+        <input name="password" type={showPassword ? 'text' : 'password'} aria-label="رمز عبور" placeholder="رمز عبور" autoComplete={signup ? 'new-password' : 'current-password'} required minLength={signup ? 8 : 1} maxLength={64} />
+        <PasswordVisibilityButton visible={showPassword} onToggle={() => setShowPassword((value) => !value)} />
+      </div>
+      {signup && <div className="password-field">
+        <input name="confirmPassword" type={showConfirmPassword ? 'text' : 'password'} aria-label="تکرار رمز عبور" placeholder="تکرار رمز عبور" autoComplete="new-password" required minLength={8} maxLength={64} />
+        <PasswordVisibilityButton visible={showConfirmPassword} onToggle={() => setShowConfirmPassword((value) => !value)} />
+      </div>}
       <div className="auth-options">
         <label><input type="checkbox" name={signup ? 'terms' : 'remember'} required={signup} defaultChecked={!signup && Boolean(remembered)} /><span>{signup ? <>با <button type="button" className="text-button" onClick={() => setModal('terms')}>قوانین و شرایط استفاده مکامن</button> موافقم.</> : 'مرا به خاطر بسپار'}</span></label>
         {!signup && <button type="button" className="text-button" onClick={() => setModal('reset')}>رمز عبور خود را فراموش کرده‌اید؟</button>}

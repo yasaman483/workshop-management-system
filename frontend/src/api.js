@@ -1,4 +1,4 @@
-// These routes and payloads follow users-management-api, commit 1d7d605.
+// Auth: users-management-api 1d7d605. Vehicles: vehicles-development cd0eab6.
 let accessToken = null;
 let refreshRequest = null;
 
@@ -9,7 +9,15 @@ export class ApiError extends Error {
   }
 }
 
-function errorMessage(status, body) {
+function errorMessage(status, body, path = '') {
+  if (path.startsWith('/vehicle')) {
+    if (status === 401) return 'نشست شما منقضی شده است. دوباره وارد شوید.';
+    if (status === 403) return 'اجازهٔ مدیریت این خودرو را ندارید.';
+    if (status === 409) return 'خودرویی با این پلاک قبلاً ثبت شده است.';
+    if (status === 404) return 'خودرو یا اطلاعات انتخاب‌شده در دسترس نیست. فهرست را دوباره دریافت کنید.';
+    if (status === 422) return 'مدل خودرو و بخش‌های پلاک را بررسی کنید؛ تعداد رقم‌ها باید ۲، ۳ و ۲ باشد.';
+    return 'دریافت یا ذخیرهٔ اطلاعات خودرو انجام نشد. دوباره تلاش کنید.';
+  }
   const messages = {
     401: 'شماره تلفن یا رمز عبور نادرست است؛ دوباره وارد شوید.',
     403: 'حساب شما غیرفعال است یا اجازهٔ این عملیات را ندارید.',
@@ -40,26 +48,35 @@ async function request(path, { method = 'GET', body, authenticated = false, retr
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   } catch {
-    throw new ApiError(errorMessage(0));
+    throw new ApiError(errorMessage(0, null, path));
   }
   if (response.status === 401 && authenticated && retry) {
-    await api.refresh();
+    try { await api.refresh(); }
+    catch (failure) {
+      if (path.startsWith('/vehicle')) throw new ApiError(errorMessage(failure.status, null, path), failure.status);
+      throw failure;
+    }
     return request(path, { method, body, authenticated, retry: false });
   }
   if (response.status === 204) return null;
   let data;
-  try { data = await response.json(); } catch { throw new ApiError(errorMessage(response.status), response.status); }
-  if (!response.ok) throw new ApiError(errorMessage(response.status, data), response.status);
+  try { data = await response.json(); } catch { throw new ApiError(errorMessage(response.status, null, path), response.status); }
+  if (!response.ok) throw new ApiError(errorMessage(response.status, data, path), response.status);
   return data;
 }
 
-export function normalizePhone(value) {
-  return value.trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) - (digit >= '۰' ? 1776 : 1632)));
-}
+export const normalizeDigits = value => value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) - (digit >= '۰' ? 1776 : 1632)));
+export const normalizePhone = value => normalizeDigits(value.trim());
 
 export const rolePath = role => ({ CUSTOMER: '/customer', SHOP_MANAGER: '/manager', ADMIN: '/admin' })[role];
 
 export const api = {
+  listVehicles: () => request('/vehicles', { authenticated: true }),
+  createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
+  updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),
+  deleteVehicle: id => request(`/vehicles/${id}`, { method: 'DELETE', authenticated: true }),
+  vehicleBrands: () => request('/vehicle-brands', { authenticated: true }),
+  vehicleModels: brandId => request(`/vehicle-brands/${brandId}/models`, { authenticated: true }),
   register: data => request('/auth/register', { method: 'POST', body: data }),
   async login(phone, password) {
     const data = await request('/auth/login', { method: 'POST', body: { phone, password } });

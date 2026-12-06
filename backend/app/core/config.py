@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     MAX_FAILED_LOGINS: int = 5
     LOCKOUT_MINUTES: int = 15
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
+    MEDIA_ROOT: str = "media"
+    MAX_WORKSHOP_IMAGES: int = 10
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

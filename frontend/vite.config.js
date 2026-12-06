@@ -3,7 +3,12 @@ import { defineConfig, loadEnv, normalizePath } from 'vite';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const target = process.env.API_PROXY_TARGET || env.API_PROXY_TARGET || 'http://localhost:8000';
-  const proxy = { '/auth': { target, changeOrigin: true } };
+  // Regex key: proxy the workshop API only, so a plain '/workshops' prefix does
+  // not also swallow the standalone /workshops.html reference page.
+  const proxy = {
+    ...Object.fromEntries(['/auth', '/media', '/vehicles', '/vehicle-brands'].map(path => [path, { target, changeOrigin: true }])),
+    '^/workshops(?:/|\\?|$)': { target, changeOrigin: true },
+  };
   return {
     esbuild: { jsx: 'automatic' },
     server: {
