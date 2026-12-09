@@ -14,7 +14,7 @@ from app.modules.auth.exceptions import (
     RefreshTokenReuseError,
 )
 from app.modules.auth.models import RefreshToken, User, UserRole
-from app.modules.auth.schemas import UserRegister
+from app.modules.auth.schemas import UserRegister, UserBase
 from app.core.config import settings
 from app.core.security import (
     TokenError,
@@ -41,7 +41,7 @@ def utcnow() -> datetime:
 
 # ---------- register ----------
 
-def _create_user(db: Session, data: UserRegister, role: UserRole) -> User:
+def _create_user(db: Session, data: UserBase, role: UserRole) -> User:
     if db.scalar(select(User).where(User.phone == data.phone)):
         raise PhoneAlreadyExistsError()
 
@@ -66,7 +66,7 @@ def register_user(db: Session, data: UserRegister) -> User:
     return _create_user(db, data, data.role)
 
 
-def create_admin(db: Session, data: UserRegister) -> User:
+def create_admin(db: Session, data: UserBase) -> User:
     return _create_user(db, data, UserRole.ADMIN)
 
 

@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
     MEDIA_ROOT: str = "media"
     MAX_WORKSHOP_IMAGES: int = 10
+    ADMIN_PHONE: str | None = None
+    ADMIN_PASSWORD: str | None = None
+    ADMIN_FIRST_NAME: str = "مدیر"
+    ADMIN_LAST_NAME: str = "سامانه"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

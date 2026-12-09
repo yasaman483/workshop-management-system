@@ -18,12 +18,11 @@ def _normalize_phone(value):
     return value
 
 
-class UserRegister(BaseModel):
+class UserBase(BaseModel):
     first_name: Name
     last_name: Name
     phone: str
     password: str = Field(min_length=8, max_length=64)
-    role: UserRole = UserRole.CUSTOMER
 
     @field_validator("phone", mode="before")
     @classmethod
@@ -42,9 +41,13 @@ class UserRegister(BaseModel):
     def validate_password(cls, value: str) -> str:
         if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
             raise ValueError("Password must contain at least one letter and one digit")
-        if len(value.encode("utf-8")) > 72: 
+        if len(value.encode("utf-8")) > 72:
             raise ValueError("Password is too long")
         return value
+
+
+class UserRegister(UserBase):
+    role: UserRole = UserRole.CUSTOMER
 
     @field_validator("role")
     @classmethod

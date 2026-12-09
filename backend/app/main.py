@@ -3,16 +3,26 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.db.session import engine
+from app.db.session import engine, SessionLocal
 from app.modules.auth.router import router as auth_router
 from app.modules.bookings.router import router as bookings_router
 from app.modules.vehicles.router import router as vehicles_router
 from app.modules.workshops.router import router as workshop_router
+from app.modules.admin.router import router as admin_router
+
+from contextlib import asynccontextmanager
+from app.modules.auth.fixed_admin import ensure_fixed_admin
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ensure_fixed_admin(SessionLocal)
+    yield
 
 app = FastAPI(
     title="Workshop Management API",
     description="API for Workshop Management System",
     version="1.0.0",
+    lifespan=lifespan
 )
 
 app.add_middleware(
@@ -27,6 +37,7 @@ app.include_router(auth_router)
 app.include_router(bookings_router)
 app.include_router(vehicles_router)
 app.include_router(workshop_router)
+app.include_router(admin_router)
 
 
 @app.get("/")
