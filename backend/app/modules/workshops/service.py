@@ -305,3 +305,92 @@ def list_public_slot_availability(
     ).mappings().all()
 
     return [dict(row) for row in rows]
+
+
+def list_workshop_appointments(
+    db: Session,
+    shop_id: int,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    status: str | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> list[dict]:
+    """Return appointments booked at a workshop, soonest first.
+
+    Plain SQL on purpose: the Appointment ORM model lives in the bookings
+    module (reservation branch), and mapping the same table twice would break
+    after the merge. Authorization is the caller's job (the router only passes
+    shop ids owned by the authenticated manager).
+    """
+    conditions = ['appointment.shop_id = :shop_id']
+    params: dict = {'shop_id': shop_id, 'offset': offset, 'limit': limit}
+    if from_date is not None:
+        conditions.append('slot.slot_date >= :from_date')
+        params['from_date'] = from_date
+    if to_date is not None:
+        conditions.append('slot.slot_date <= :to_date')
+        params['to_date'] = to_date
+    if status is not None:
+        conditions.append('CAST(appointment.status AS TEXT) = :status')
+        params['status'] = status
+
+    statement = text(
+        f"""
+        SELECT
+            appointment.id,
+            CAST(appointment.status AS TEXT) AS status,
+            appointment.slot_id,
+            slot.slot_date,
+            slot.start_time,
+            slot.end_time,
+            customer.first_name AS customer_first_name,
+            customer.last_name AS customer_last_name,
+            customer.phone AS customer_phone,
+            brand.name AS vehicle_brand,
+            model.name AS vehicle_model,
+            vehicle.plate_left || vehicle.plate_letter || vehicle.plate_serial
+                || '-' || vehicle.plate_region AS vehicle_plate,
+            appointment.customer_note,
+            appointment.shop_note,
+            appointment.created_at,
+            appointment.cancelled_at,
+            appointment.cancel_reason
+        FROM appointment
+        JOIN time_slot AS slot ON slot.id = appointment.slot_id
+        JOIN user_account AS customer ON customer.id = appointment.customer_id
+        JOIN vehicle ON vehicle.id = appointment.vehicle_id
+        JOIN vehicle_model AS model ON model.id = vehicle.model_id
+        JOIN vehicle_brand AS brand ON brand.id = model.brand_id
+        WHERE {' AND '.join(conditions)}
+        ORDER BY slot.slot_date, slot.start_time, appointment.id
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    rows = db.execute(statement, params).mappings().all()
+    return [
+        {
+            'id': row['id'],
+            'status': row['status'],
+            'slot_id': row['slot_id'],
+            'slot_date': row['slot_date'],
+            'start_time': row['start_time'],
+            'end_time': row['end_time'],
+            'customer': {
+                'first_name': row['customer_first_name'],
+                'last_name': row['customer_last_name'],
+                'phone': row['customer_phone'],
+            },
+            'vehicle': {
+                'brand': row['vehicle_brand'],
+                'model': row['vehicle_model'],
+                'plate_number': row['vehicle_plate'],
+            },
+            'customer_note': row['customer_note'],
+            'shop_note': row['shop_note'],
+            'created_at': row['created_at'],
+            'cancelled_at': row['cancelled_at'],
+            'cancel_reason': row['cancel_reason'],
+        }
+        for row in rows
+    ]
