@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.modules.workshops import service
-from app.modules.workshops.models import City, Specialty
+from app.modules.workshops.models import City, Province, Specialty
 
 
 @pytest.fixture
@@ -80,7 +80,10 @@ def test_invalid_payload_is_service_unavailable(no_wait, clear_cache, monkeypatc
 
 
 def test_city_name_and_check_specialties(db_session):
-    c = City(name='تهران')
+    p = Province(name='تهران')
+    db_session.add(p)
+    db_session.flush()
+    c = City(name='تهران', province_id=p.id)
     s_active = Specialty(name='برق خودرو', is_active=True)
     s_inactive = Specialty(name='تخصص غیرفعال', is_active=False)
     db_session.add_all([c, s_active, s_inactive])

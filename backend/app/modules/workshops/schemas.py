@@ -276,3 +276,40 @@ class PublicSlotAvailability(BaseModel):
     start_time: time
     end_time: time
     availability: Literal['OPEN', 'FULL']
+
+
+AppointmentState = Literal['BOOKED', 'ATTENDED', 'CANCELLED', 'NO_SHOW']
+
+
+class AppointmentCustomerOut(BaseModel):
+    """Customer contact details a workshop manager needs to serve an appointment."""
+
+    first_name: str
+    last_name: str
+    phone: str
+
+
+class AppointmentVehicleOut(BaseModel):
+    """Vehicle that was brought to the workshop."""
+
+    brand: str
+    model: str
+    plate_number: str
+
+
+class ManagerAppointmentOut(BaseModel):
+    """An appointment booked at one of the manager's workshops."""
+
+    id: int
+    status: AppointmentState
+    slot_id: int
+    slot_date: date
+    start_time: time
+    end_time: time
+    customer: AppointmentCustomerOut
+    vehicle: AppointmentVehicleOut
+    customer_note: str | None
+    shop_note: str | None
+    created_at: datetime
+    cancelled_at: datetime | None
+    cancel_reason: str | None

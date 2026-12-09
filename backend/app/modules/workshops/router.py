@@ -17,7 +17,7 @@ from .photos import clean_photo
 from .schemas import CityOut, ImageInfo, SpecialtyOut, WorkshopCreate, WorkshopHolidayOut, \
       WorkshopOut, WorkshopPatch, WeeklyScheduleOut, WeeklyScheduleUpdate, \
       TimeSlotGenerationRequest, TimeSlotGenerationResult, WorkshopHolidayCreate, \
-      WorkingDayOut, PublicSlotAvailability
+      WorkingDayOut, PublicSlotAvailability, ManagerAppointmentOut, AppointmentState
 from .storage import discard_photo, file_response, save_photo
 
 router = APIRouter(prefix='/workshops', tags=['workshops'])
@@ -360,4 +360,31 @@ def read_public_availability(
         shop_id=workshop_id,
         from_date=from_date,
         to_date=to_date,
+    )
+
+
+@router.get(
+    '/{workshop_id}/appointments',
+    response_model=list[ManagerAppointmentOut],
+)
+def read_workshop_appointments(
+    shop: Owned,
+    db: DB,
+    from_date: date | None = Query(None),
+    to_date: date | None = Query(None),
+    status: AppointmentState | None = Query(None),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    """List the appointments booked at an owned workshop (manager only)."""
+    if from_date and to_date and to_date < from_date:
+        raise HTTPException(422, 'to_date must be on or after from_date')
+    return service.list_workshop_appointments(
+        db=db,
+        shop_id=shop.id,
+        from_date=from_date,
+        to_date=to_date,
+        status=status,
+        offset=offset,
+        limit=limit,
     )

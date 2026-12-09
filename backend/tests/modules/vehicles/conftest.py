@@ -42,7 +42,21 @@ def db_session():
                     removed_constraints.append((table, constraint))
 
         try:
-            Base.metadata.create_all(engine)
+            import app.modules.workshops.models  # noqa: F401
+            from sqlalchemy import CheckConstraint
+
+            # SQLite cannot create CHECKs that use INTERVAL (time_slot); hide them.
+            removed = []
+            for table in Base.metadata.tables.values():
+                for c in list(table.constraints):
+                    if isinstance(c, CheckConstraint) and "INTERVAL" in str(c.sqltext).upper():
+                        table.constraints.remove(c)
+                        removed.append((table, c))
+            try:
+                Base.metadata.create_all(engine)
+            finally:
+                for table, c in removed:
+                    table.constraints.add(c)
 
             TestingSession = sessionmaker(
                 bind=engine,
