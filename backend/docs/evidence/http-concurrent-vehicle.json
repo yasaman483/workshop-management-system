@@ -1,0 +1,27 @@
+[
+  {
+    "method": "POST",
+    "path": "/appointments",
+    "status": 409,
+    "response": {
+      "detail": "Vehicle already has an active appointment"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/appointments",
+    "status": 201,
+    "response": {
+      "id": 1,
+      "customer_id": 1,
+      "vehicle_id": 1,
+      "shop_id": 1,
+      "slot_id": 2,
+      "status": "BOOKED",
+      "customer_note": null,
+      "shop_note": null,
+      "created_at": "2026-12-05T17:31:39.789195Z",
+      "updated_at": "2026-12-05T17:31:39.789195Z"
+    }
+  }
+]
