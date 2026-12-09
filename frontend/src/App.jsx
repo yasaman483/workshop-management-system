@@ -3,6 +3,7 @@ import Auth from './Auth.jsx';
 import Customer from './Customer.jsx';
 import Manager from './Manager.jsx';
 import Admin from './Admin.jsx';
+import Guest from './Guest.jsx';
 import { rolePath } from './api.js';
 import { SessionProvider, useSession } from './session.jsx';
 
@@ -15,7 +16,7 @@ function Pages() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
   useEffect(() => {
-    const titles = { '/': 'ورود', '/login': 'ورود', '/signup': 'ثبت‌نام', '/customer': 'خانه', '/manager': 'تعمیرگاه من', '/admin': 'مدیریت' };
+    const titles = { '/': 'خانه', '/login': 'ورود', '/signup': 'ثبت‌نام', '/customer': 'خانه', '/manager': 'تعمیرگاه من', '/admin': 'مدیریت' };
     document.title = `مکامن | ${titles[path] || 'صفحه پیدا نشد'}`;
     window.scrollTo(0, 0);
   }, [path]);
@@ -39,7 +40,8 @@ function Pages() {
   if (protectedPage && error) return <main className="phone not-found"><p className="error" role="alert">{error}</p><button className="primary" onClick={restore}>تلاش دوباره</button><p><a href="/login">بازگشت به ورود</a></p></main>;
   if (protectedPage && (!user || rolePath(user.role) !== path)) return null;
 
-  if (['/', '/login', '/signup'].includes(path)) return <Auth key={path} signup={path === '/signup'} navigate={navigate} />;
+  if (path === '/') return <Guest navigate={navigate} />;
+  if (['/login', '/signup'].includes(path)) return <Auth key={path} signup={path === '/signup'} navigate={navigate} />;
   if (path === '/customer') return <Customer />;
   if (path === '/manager') return <Manager />;
   if (path === '/admin') return <Admin />;

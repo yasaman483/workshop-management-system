@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import Auth from './Auth.tsx'
 import WorkshopMap from './WorkshopMap'
 import {
@@ -7,6 +7,7 @@ import {
   rolePath,
   type AuthUser,
   type AvailabilitySlot,
+  type ManagerAppointment,
   type City,
   type Holiday,
   type Specialty,
@@ -85,10 +86,12 @@ function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number,
 function parseJalaliDate(value: string): string | null {
   const normalized = toLatinDigits(value.trim()).replace(/[.-]/g, '/')
   const match = normalized.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/)
-  if (!match) return null
-  const jy = Number(match[1])
-  const jm = Number(match[2])
-  const jd = Number(match[3])
+  const compact = normalized.match(/^(\d{4})(\d{2})(\d{2})$/)
+  if (!match && !compact) return null
+  const values = match || compact!
+  const jy = Number(values[1])
+  const jm = Number(values[2])
+  const jd = Number(values[3])
   if (jm < 1 || jm > 12 || jd < 1 || jd > (jm <= 6 ? 31 : jm <= 11 ? 30 : 30)) return null
   const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd)
   const iso = `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`
@@ -122,6 +125,25 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(
     new Date(`${value}T00:00:00`),
   )
+}
+
+function NavIcon({ name }: { name: string }) {
+  const paths: Record<string, ReactNode> = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
+    home: <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>,
+    store: <><path d="M3 9h18l-2-6H5zM4 9v13h16V9"/><path d="M3 9v2a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 6 0V9"/></>,
+    plus: <><path d="M12 5v14M5 12h14"/></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></>,
+    holidays: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M9 15h6"/></>,
+    image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></>,
+    search: <><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></>,
+    wrench: <path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4l-3.1 3.1-3-3z"/>,
+    user: <><circle cx="12" cy="7" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
+    close: <path d="m6 6 12 12M18 6 6 18"/>,
+    logout: <><path d="M10 3H4v18h6m-2-9h13m-5-5 5 5-5 5"/></>,
+  }
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name] ?? paths.grid}</svg>
 }
 
 interface PickerOption {
@@ -284,6 +306,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
   )
   const [ready, setReady] = useState(false)
   const [openPopover, setOpenPopover] = useState<'notifications' | 'profile' | null>(null)
+  const [activeSection, setActiveSection] = useState(() => window.location.hash.slice(1) || 'dashboard')
   const preview = new URLSearchParams(window.location.search).has('preview')
   const [message, setMessage] = useState<{
     text: string
@@ -316,6 +339,10 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [availabilityShopId, setAvailabilityShopId] = useState<number | null>(null)
   const [availabilityFrom, setAvailabilityFrom] = useState('')
   const [availabilityTo, setAvailabilityTo] = useState('')
+  const [bookedAppointments, setBookedAppointments] = useState<ManagerAppointment[]>([])
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false)
+  const [appointmentsError, setAppointmentsError] = useState('')
+  const [appointmentsAttempt, setAppointmentsAttempt] = useState(0)
 
   const selected = useMemo(
     () => mine.find((shop) => shop.id === selectedId) ?? null,
@@ -392,11 +419,9 @@ function App({ embedded = false }: { embedded?: boolean }) {
 
   useEffect(() => {
     if (!openPopover) return
-    const closeOutside = (event: PointerEvent) => {
-      if (!(event.target as HTMLElement).closest('.topbar-popover')) setOpenPopover(null)
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    return () => document.removeEventListener('pointerdown', closeOutside)
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpenPopover(null) }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
   }, [openPopover])
 
   const navigate = useCallback((next: string) => {
@@ -445,6 +470,28 @@ function App({ embedded = false }: { embedded?: boolean }) {
       active = false
     }
   }, [selectedId, notify])
+
+  useEffect(() => {
+    if (!selectedId) {
+      setBookedAppointments([])
+      setAppointmentsLoading(false)
+      setAppointmentsError('')
+      return
+    }
+    let active = true
+    setAppointmentsLoading(true)
+    setAppointmentsError('')
+    api.workshopAppointments(selectedId)
+      .then((rows) => { if (active) setBookedAppointments(rows) })
+      .catch((error: unknown) => {
+        if (active) {
+          setBookedAppointments([])
+          setAppointmentsError(error instanceof Error ? error.message : 'دریافت نوبت‌ها انجام نشد.')
+        }
+      })
+      .finally(() => { if (active) setAppointmentsLoading(false) })
+    return () => { active = false }
+  }, [selectedId, appointmentsAttempt])
 
   function chooseShop(shop: Workshop, managed: boolean) {
     setSelectedId(managed ? shop.id : null)
@@ -500,6 +547,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
     if (!target) return
     event.preventDefault()
     setOpenPopover(null)
+    setActiveSection(link.hash.slice(1))
     window.history.replaceState({}, '', link.hash)
     target.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
@@ -577,9 +625,12 @@ function App({ embedded = false }: { embedded?: boolean }) {
   }
 
   async function generate() {
-    if (!selectedId || !fromDate || !toDate) return notify('تاریخ شروع و پایان را وارد کنید.', true)
+    const from = parseJalaliDate(fromDate)
+    const to = parseJalaliDate(toDate)
+    if (!selectedId || !from || !to) return notify('تاریخ شروع و پایان را به شمسی و با قالب ۱۴۰۵/۰۹/۱۶ وارد کنید.', true)
+    if (to < from) return notify('تاریخ پایان باید بعد از تاریخ شروع باشد.', true)
     await run(async () => {
-      const result = await api.generateSlots(selectedId, fromDate, toDate)
+      const result = await api.generateSlots(selectedId, from, to)
       notify(`${result.created_count} نوبت ایجاد شد.`)
     })
   }
@@ -611,10 +662,13 @@ function App({ embedded = false }: { embedded?: boolean }) {
   }
 
   async function checkAvailability(shopId: number) {
-    if (!availabilityFrom || !availabilityTo) return notify('بازهٔ تاریخ را مشخص کنید.', true)
+    const from = parseJalaliDate(availabilityFrom)
+    const to = parseJalaliDate(availabilityTo)
+    if (!from || !to) return notify('بازهٔ تاریخ را به شمسی و با قالب ۱۴۰۵/۰۹/۱۶ وارد کنید.', true)
+    if (to < from) return notify('تاریخ پایان باید بعد از تاریخ شروع باشد.', true)
     await run(async () => {
       setAvailabilityShopId(shopId)
-      setAvailability(await api.availability(shopId, availabilityFrom, availabilityTo))
+      setAvailability(await api.availability(shopId, from, to))
     })
   }
 
@@ -649,6 +703,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <img src="/images/wrench-logo.png" alt="" />
           مکامن
         </a>
+        <div className="dashboard-heading"><strong>به مکامن خوش آمدید</strong></div>
         <div className="search">
           <span aria-hidden="true">⌕</span>
           <input
@@ -659,108 +714,116 @@ function App({ embedded = false }: { embedded?: boolean }) {
             aria-label="جستجو"
           />
         </div>
-        <div className="topbar-popover" onMouseLeave={() => setOpenPopover(null)}>
+        <div className="topbar-popover">
           <button
             className="top-icon"
             type="button"
             aria-label="اعلان‌ها"
             aria-expanded={openPopover === 'notifications'}
             aria-controls="workshop-notifications"
-            onClick={() => setOpenPopover((current) => current === 'notifications' ? null : 'notifications')}
+            onClick={() => setOpenPopover('notifications')}
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
               <path d="M10 21h4" />
             </svg>
           </button>
-          {openPopover === 'notifications' && (
-            <div className="topbar-popover-panel notification-panel" id="workshop-notifications" role="status">
-              <strong>اعلان‌ها</strong>
-              <p>اعلانی برای نمایش وجود ندارد.</p>
-            </div>
-          )}
         </div>
-        <div className="topbar-popover" onMouseLeave={() => setOpenPopover(null)}>
+        <div className="topbar-popover">
           <button
             className="top-icon profile-icon"
             type="button"
             aria-label="حساب کاربری"
             aria-expanded={openPopover === 'profile'}
             aria-controls="workshop-profile"
-            onClick={() => setOpenPopover((current) => current === 'profile' ? null : 'profile')}
+            onClick={() => setOpenPopover('profile')}
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="8" r="3.5" />
               <path d="M5 20v-1a7 7 0 0 1 14 0v1" />
             </svg>
           </button>
-          {openPopover === 'profile' && (
-            <div className="topbar-popover-panel profile-panel" id="workshop-profile">
-              <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
-              <button type="button" className="quiet" onClick={() => void handleLogout()}>
-                خروج از حساب
-              </button>
-            </div>
-          )}
         </div>
       </header>
+      {openPopover && (
+        <div className="manager-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpenPopover(null) }}>
+          {openPopover === 'profile' ? (
+            <section className="manager-dialog profile-dialog" id="workshop-profile" role="dialog" aria-modal="true" aria-labelledby="manager-profile-title">
+              <div className="manager-dialog-heading">
+                <h2 id="manager-profile-title">پروفایل</h2>
+                <button type="button" className="manager-dialog-close" aria-label="بستن" onClick={() => setOpenPopover(null)}><NavIcon name="close" /></button>
+              </div>
+              <div className="manager-profile-details">
+                <span className="manager-profile-avatar"><NavIcon name="user" /></span>
+                <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
+                {user && <span dir="ltr">{user.phone}</span>}
+                <span className="manager-profile-role">مدیر تعمیرگاه</span>
+              </div>
+              <button type="button" className="manager-logout-button" onClick={() => void handleLogout()}>
+                <NavIcon name="logout" />خروج از حساب
+              </button>
+            </section>
+          ) : (
+            <section className="manager-dialog notifications-dialog" id="workshop-notifications" role="dialog" aria-modal="true" aria-labelledby="manager-notifications-title">
+              <div className="manager-dialog-heading">
+                <h2 id="manager-notifications-title">اعلان‌ها</h2>
+                <button type="button" className="manager-dialog-close" aria-label="بستن" onClick={() => setOpenPopover(null)}><NavIcon name="close" /></button>
+              </div>
+              <div className="manager-notifications-empty"><NavIcon name="bell" /><p>اعلان جدیدی ندارید.</p></div>
+            </section>
+          )}
+        </div>
+      )}
       <aside className="sidebar" aria-label="منوی مدیریت تعمیرگاه">
         <div className="side-caption">مدیریت تعمیرگاه</div>
         <nav className="nav" onClick={navigateSection}>
-          <a className="active" href="#dashboard">
-            <b>▦</b>نمای کلی
+          <a className={activeSection === 'dashboard' ? 'active' : ''} aria-current={activeSection === 'dashboard' ? 'location' : undefined} href="#dashboard">
+            <b><NavIcon name="grid" /></b>نمای کلی
           </a>
-          <a href="#my-workshops">
-            <b>⌂</b>تعمیرگاه‌های من
+          <a className={activeSection === 'my-workshops' ? 'active' : ''} aria-current={activeSection === 'my-workshops' ? 'location' : undefined} href="#my-workshops">
+            <b><NavIcon name="store" /></b>تعمیرگاه‌های من
           </a>
-          <a href="#register">
-            <b>＋</b>ثبت تعمیرگاه
+          <a className={activeSection === 'appointments' ? 'active' : ''} aria-current={activeSection === 'appointments' ? 'location' : undefined} href="#appointments">
+            <b><NavIcon name="calendar" /></b>نوبت‌های رزروشده
           </a>
-          <a href="#schedule">
-            <b>◷</b>برنامه کاری
+          <a className={activeSection === 'register' ? 'active' : ''} aria-current={activeSection === 'register' ? 'location' : undefined} href="#register">
+            <b><NavIcon name="plus" /></b>ثبت تعمیرگاه
           </a>
-          <a href="#holidays">
-            <b>▣</b>تعطیلات
+          <a className={activeSection === 'schedule' || activeSection === 'slots' ? 'active' : ''} aria-current={activeSection === 'schedule' || activeSection === 'slots' ? 'location' : undefined} href="#schedule">
+            <b><NavIcon name="calendar" /></b>برنامه کاری
           </a>
-          <a href="#photos">
-            <b>▧</b>تصاویر
+          <a className={activeSection === 'holidays' ? 'active' : ''} aria-current={activeSection === 'holidays' ? 'location' : undefined} href="#holidays">
+            <b><NavIcon name="holidays" /></b>تعطیلات
+          </a>
+          <a className={activeSection === 'photos' ? 'active' : ''} aria-current={activeSection === 'photos' ? 'location' : undefined} href="#photos">
+            <b><NavIcon name="image" /></b>تصاویر
           </a>
         </nav>
         <div className="side-caption">فهرست عمومی</div>
         <nav className="nav" onClick={navigateSection}>
-          <a href="#directory">
-            <b>⌕</b>همهٔ تعمیرگاه‌ها
+          <a className={activeSection === 'directory' ? 'active' : ''} aria-current={activeSection === 'directory' ? 'location' : undefined} href="#directory">
+            <b><NavIcon name="search" /></b>همهٔ تعمیرگاه‌ها
           </a>
-          <a href="#specialties">
-            <b>✳</b>تخصص‌ها
+          <a className={activeSection === 'specialties' ? 'active' : ''} aria-current={activeSection === 'specialties' ? 'location' : undefined} href="#specialties">
+            <b><NavIcon name="wrench" /></b>تخصص‌ها
           </a>
         </nav>
         <div className="account">
-          <span className="avatar">{(user?.first_name ?? 'م').charAt(0)}</span>
+          <span className="account-avatar"><NavIcon name="user" /></span>
           <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
-          <small>مدیریت چند شعبه</small>
-          {user && (
-            <button
-              type="button"
-              className="quiet"
-              style={{ marginTop: 8, width: '100%' }}
-              onClick={() => void handleLogout()}
-            >
-              خروج
-            </button>
-          )}
+          <button type="button" className="account-profile-link" onClick={() => setOpenPopover('profile')}>مشاهده حساب کاربری</button>
         </div>
-        <nav className="mobile-nav" aria-label="دسترسی سریع">
-          <a href="#dashboard" aria-current="page">
+        <nav className="mobile-nav" aria-label="دسترسی سریع" onClick={navigateSection}>
+          <a href="#dashboard" aria-current={activeSection === 'dashboard' ? 'page' : undefined}>
             <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" /></svg></b><span>خانه</span>
           </a>
-          <a href="#slots">
+          <a href="#slots" aria-current={activeSection === 'slots' || activeSection === 'schedule' ? 'page' : undefined}>
             <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg></b><span>نوبت‌ها</span>
           </a>
-          <a href="#specialties">
+          <a href="#specialties" aria-current={activeSection === 'specialties' ? 'page' : undefined}>
             <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4l-3.1 3.1-3-3z" /></svg></b><span>خدمات</span>
           </a>
-          <a href="#register">
+          <a href="#register" aria-current={activeSection === 'register' ? 'page' : undefined}>
             <b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 21v-1a7 7 0 0 1 14 0v1" /></svg></b><span>پروفایل</span>
           </a>
         </nav>
@@ -933,6 +996,83 @@ function App({ embedded = false }: { embedded?: boolean }) {
               </p>
             )}
           </div>
+        </section>
+
+        <section className="section" id="appointments">
+          <div className="section-head">
+            <div>
+              <h2>نوبت‌های رزروشده</h2>
+              <p>نوبت‌های ثبت‌شده برای تعمیرگاه انتخاب‌شده را مشاهده کنید.</p>
+            </div>
+            <div className="section-tools">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setAppointmentsAttempt((attempt) => attempt + 1)}
+                disabled={!selectedId || appointmentsLoading}
+              >
+                {appointmentsLoading ? 'در حال دریافت…' : 'به‌روزرسانی'}
+              </button>
+            </div>
+          </div>
+          <div className="toolbar card appointments-toolbar">
+            <div className="control">
+              <label htmlFor="appointments-workshop">تعمیرگاه</label>
+              <select
+                id="appointments-workshop"
+                value={selectedId ?? ''}
+                onChange={(event) => setSelectedId(event.target.value ? Number(event.target.value) : null)}
+                disabled={mine.length === 0}
+              >
+                {mine.length === 0 && <option value="">تعمیرگاهی ثبت نشده است</option>}
+                {mine.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
+              </select>
+            </div>
+          </div>
+          {appointmentsError && (
+            <div className="api-note appointments-error" role="alert">
+              <span>{appointmentsError}</span>
+              <button type="button" className="quiet" onClick={() => setAppointmentsAttempt((attempt) => attempt + 1)}>
+                تلاش دوباره
+              </button>
+            </div>
+          )}
+          {!appointmentsError && !selectedId && (
+            <p className="api-note">برای دیدن نوبت‌ها ابتدا یک تعمیرگاه ثبت یا انتخاب کنید.</p>
+          )}
+          {!appointmentsError && selectedId && appointmentsLoading && (
+            <p className="api-note" role="status">در حال دریافت نوبت‌های رزروشده…</p>
+          )}
+          {!appointmentsError && selectedId && !appointmentsLoading && bookedAppointments.length === 0 && (
+            <p className="api-note">برای این تعمیرگاه نوبت رزروشده‌ای وجود ندارد.</p>
+          )}
+          {!appointmentsError && bookedAppointments.length > 0 && (
+            <div className="appointment-list">
+              {bookedAppointments.map((appointment) => (
+                <article className="card manager-appointment-card" key={appointment.id}>
+                  <div className="appointment-card-head">
+                    <div>
+                      <h3>{appointment.customer.first_name} {appointment.customer.last_name}</h3>
+                      <a href={`tel:${appointment.customer.phone}`} dir="ltr">{appointment.customer.phone}</a>
+                    </div>
+                    <span className="status"><i className="dot" />رزروشده</span>
+                  </div>
+                  <div className="appointment-details">
+                    <span><small>خودرو</small><strong>{appointment.vehicle.brand} {appointment.vehicle.model}</strong></span>
+                    <span><small>پلاک</small><strong dir="ltr">{appointment.vehicle.plate_number}</strong></span>
+                    <span><small>تاریخ</small><strong>{formatDate(appointment.slot_date)}</strong></span>
+                    <span><small>ساعت</small><strong dir="ltr">{appointment.start_time.slice(0, 5)} تا {appointment.end_time.slice(0, 5)}</strong></span>
+                  </div>
+                  {(appointment.customer_note || appointment.shop_note) && (
+                    <div className="appointment-notes">
+                      {appointment.customer_note && <p><b>یادداشت مشتری:</b> {appointment.customer_note}</p>}
+                      {appointment.shop_note && <p><b>یادداشت تعمیرگاه:</b> {appointment.shop_note}</p>}
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="section" id="register">
@@ -1328,7 +1468,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
               <label htmlFor="slot-from">از تاریخ</label>
               <input
                 id="slot-from"
-                type="date"
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={10}
+                placeholder="۱۴۰۵/۰۹/۱۶"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
               />
@@ -1337,7 +1481,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
               <label htmlFor="slot-to">تا تاریخ</label>
               <input
                 id="slot-to"
-                type="date"
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={10}
+                placeholder="۱۴۰۵/۰۹/۱۶"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
               />
@@ -1500,7 +1648,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
               <label htmlFor="availability-from">نوبت از تاریخ</label>
               <input
                 id="availability-from"
-                type="date"
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={10}
+                placeholder="۱۴۰۵/۰۹/۱۶"
                 value={availabilityFrom}
                 onChange={(e) => setAvailabilityFrom(e.target.value)}
               />
@@ -1509,7 +1661,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
               <label htmlFor="availability-to">تا تاریخ</label>
               <input
                 id="availability-to"
-                type="date"
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                maxLength={10}
+                placeholder="۱۴۰۵/۰۹/۱۶"
                 value={availabilityTo}
                 onChange={(e) => setAvailabilityTo(e.target.value)}
               />

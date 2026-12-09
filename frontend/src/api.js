@@ -10,6 +10,18 @@ export class ApiError extends Error {
 }
 
 function errorMessage(status, body, path = '') {
+  if (path.startsWith('/appointments')) {
+    if (status === 404) return 'نوبت یا زمان انتخاب‌شده پیدا نشد. اطلاعات را دوباره دریافت کنید.';
+    if (status === 409) {
+      const detail = String(body?.detail || '').toLocaleLowerCase();
+      if (detail.includes('vehicle already has an active appointment')) return 'این خودرو از قبل نوبت فعال دارد؛ نوبت قبلی را لغو کنید یا خودروی دیگری انتخاب کنید.';
+      if (detail.includes('slot is full') || detail.includes('slot is not available')) return 'این زمان همین حالا رزرو شده است؛ زمان دیگری انتخاب کنید.';
+      if (detail.includes('workshop is not available')) return 'این تعمیرگاه در حال حاضر نوبت نمی‌پذیرد.';
+      return 'این زمان در دسترس نیست؛ فهرست زمان‌ها به‌روز شد، دوباره انتخاب کنید.';
+    }
+    if (status === 422) return 'اطلاعات رزرو معتبر نیست. خودرو و زمان انتخاب‌شده را بررسی کنید.';
+    return 'عملیات نوبت انجام نشد. دوباره تلاش کنید.';
+  }
   if (path.startsWith('/vehicle')) {
     if (status === 401) return 'نشست شما منقضی شده است. دوباره وارد شوید.';
     if (status === 403) return 'اجازهٔ مدیریت این خودرو را ندارید.';
@@ -77,6 +89,21 @@ export const api = {
   deleteVehicle: id => request(`/vehicles/${id}`, { method: 'DELETE', authenticated: true }),
   vehicleBrands: () => request('/vehicle-brands', { authenticated: true }),
   vehicleModels: brandId => request(`/vehicle-brands/${brandId}/models`, { authenticated: true }),
+  vehicleAppointmentHistory: vehicleId => request(`/vehicles/${vehicleId}/appointment-history`, { authenticated: true }),
+  listWorkshops: (filters = {}) => {
+    const params = new URLSearchParams({ limit: '100' });
+    if (filters.q?.trim()) params.set('q', filters.q.trim());
+    if (filters.cityId) params.set('city_id', filters.cityId);
+    if (filters.specialtyId) params.set('specialty_id', filters.specialtyId);
+    return request(`/workshops?${params}`);
+  },
+  listWorkshopCities: () => request('/workshops/cities'),
+  listWorkshopSpecialties: () => request('/workshops/specialties'),
+  workshopAvailability: (workshopId, fromDate, toDate = fromDate) => request(`/workshops/${workshopId}/availability?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`),
+  listAppointments: () => request('/appointments', { authenticated: true }),
+  createAppointment: body => request('/appointments', { method: 'POST', body, authenticated: true }),
+  cancelAppointment: (appointmentId, cancelReason = null) => request(`/appointments/${appointmentId}/cancel`, { method: 'POST', body: { cancel_reason: cancelReason }, authenticated: true }),
+  rescheduleAppointment: (appointmentId, newSlotId) => request(`/appointments/${appointmentId}/reschedule`, { method: 'POST', body: { new_slot_id: newSlotId }, authenticated: true }),
   register: data => request('/auth/register', { method: 'POST', body: data }),
   async login(phone, password) {
     const data = await request('/auth/login', { method: 'POST', body: { phone, password } });

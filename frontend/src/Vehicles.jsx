@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, normalizeDigits } from './api.js';
+import { formatJalaliDate } from './dates.js';
 import { Empty, Icon } from './components.jsx';
 import { emptyVehicle, plateLetters, vehicleChanges, vehiclePayload, vehicleTypes, vehicleValidation } from './vehicles.js';
 import './vehicles.css';
@@ -89,6 +90,10 @@ export default function Vehicles({ cars, loading, error, onRetry, onChange }) {
   const [busy, setBusy] = useState(false);
   const [mutationError, setMutationError] = useState('');
   const [notice, setNotice] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [appointmentHistory, setAppointmentHistory] = useState([]);
 
   useEffect(() => {
     let current = true;
@@ -103,6 +108,19 @@ export default function Vehicles({ cars, loading, error, onRetry, onChange }) {
 
   function startEdit(vehicle) {
     setEditing(vehicle); setDeleting(null); setMutationError(''); setNotice('');
+  }
+
+  async function toggleAppointmentHistory(vehicleId, force = false) {
+    if (historyOpen === vehicleId && !force) {
+      setHistoryOpen(null);
+      return;
+    }
+    setHistoryOpen(vehicleId);
+    setHistoryLoading(true);
+    setHistoryError('');
+    try { setAppointmentHistory(await api.vehicleAppointmentHistory(vehicleId)); }
+    catch (failure) { setAppointmentHistory([]); setHistoryError(failure.message); }
+    finally { setHistoryLoading(false); }
   }
 
   async function remove(id) {
@@ -133,6 +151,17 @@ export default function Vehicles({ cars, loading, error, onRetry, onChange }) {
       {!loading && !error && <div className="vehicle-list">{cars.length ? cars.map(car => <article className="vehicle-card" key={car.id}>
         <div className="vehicle-card-heading"><span className="icon-circle"><Icon name="car" /></span><div><h3>{car.brand_name} {car.model_name}</h3><p>{vehicleTypes[car.vehicle_type] || car.vehicle_type}</p></div></div>
         <div className="vehicle-plate" aria-label={`پلاک ${car.plate_number}`} dir="ltr"><span>{car.plate_left}</span><span>{car.plate_letter}</span><span>{car.plate_serial}</span><span className="vehicle-plate-region"><small>ایران</small>{car.plate_region}</span></div>
+        <p><button type="button" className="text-button" onClick={() => toggleAppointmentHistory(car.id)}>{historyOpen === car.id ? 'بستن نوبت‌های خودرو' : 'مشاهدهٔ نوبت‌های خودرو'}</button></p>
+        {historyOpen === car.id && <div className="panel-list" aria-live="polite">
+          {historyLoading && <p role="status">در حال دریافت نوبت‌ها…</p>}
+          {historyError && <div className="vehicle-error"><p className="error" role="alert">{historyError}</p><button type="button" className="secondary" onClick={() => toggleAppointmentHistory(car.id, true)}>دریافت دوباره</button></div>}
+          {!historyLoading && !historyError && (appointmentHistory.length ? appointmentHistory.map(item => <article className="panel-item" key={item.appointment_id}>
+            <h3>{item.shop_name}</h3>
+            <p><time dateTime={`${item.slot_date}T${item.start_time}`}>{formatJalaliDate(item.slot_date)}، {item.start_time.slice(0, 5)} تا {item.end_time.slice(0, 5)}</time></p>
+            <span className="tag">{{ BOOKED: 'رزروشده', ATTENDED: 'انجام‌شده', CANCELLED: 'لغوشده', NO_SHOW: 'عدم مراجعه' }[item.status] || item.status}</span>
+            {item.shop_note && <p>{item.shop_note}</p>}
+          </article>) : <Empty icon="calendar">برای این خودرو نوبتی ثبت نشده است.</Empty>)}
+        </div>}
         {deleting === car.id ? <div className="vehicle-delete-confirm"><p>این خودرو حذف شود؟</p><div className="vehicle-actions"><button className="danger-button" onClick={() => remove(car.id)} disabled={busy}>{busy ? 'در حال حذف…' : 'تأیید حذف'}</button><button className="text-button" onClick={() => setDeleting(null)} disabled={busy}>انصراف از حذف</button></div></div> : <div className="vehicle-actions"><button className="secondary" disabled={catalogLoading || !!catalogError || !brands.length || busy || editing !== null} onClick={() => startEdit(car)}><Icon name="edit" />ویرایش خودرو</button><button className="danger-button" disabled={busy || editing !== null} onClick={() => { setDeleting(car.id); setMutationError(''); setNotice(''); }}>حذف خودرو</button></div>}
       </article>) : <Empty icon="car">هنوز خودرویی ثبت نکرده‌اید.</Empty>}</div>}
     </div>
