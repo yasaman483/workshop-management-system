@@ -26,12 +26,31 @@ from app.db.types import UTCDateTime
 from app.modules.auth.models import BigIntPK, User
 
 
-class City(Base):
+class Province(Base):
+    """Represent an administrative province containing cities."""
 
-    __tablename__ = 'city'
+    __tablename__ = 'province'
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(100))
+    name: Mapped[str] = mapped_column(String(60), unique=True)
+    cities: Mapped[list['City']] = relationship(
+        back_populates='province',
+        order_by='City.id',
+    )
+
+
+class City(Base):
+    """Represent a city belonging to a province."""
+
+    __tablename__ = 'city'
+    __table_args__ = (
+        UniqueConstraint('province_id', 'name', name='uq_city_province_name'),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    province_id: Mapped[int] = mapped_column(ForeignKey('province.id'))
+    name: Mapped[str] = mapped_column(String(60))
+    province: Mapped[Province] = relationship(back_populates='cities')
 
 
 class Specialty(Base):

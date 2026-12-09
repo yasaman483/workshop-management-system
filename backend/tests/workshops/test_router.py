@@ -9,7 +9,7 @@ from app.main import app
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.models import UserRole
 from app.modules.workshops import service
-from app.modules.workshops.models import City, Specialty, Workshop
+from app.modules.workshops.models import City, Province, Specialty, Workshop
 
 DATA = dict(
     name='نمونه',
@@ -29,7 +29,10 @@ def png_bytes() -> bytes:
 
 @pytest.fixture
 def reference_rows(db_session):
-    db_session.add(City(name='تهران'))
+    province = Province(name='تهران')
+    db_session.add(province)
+    db_session.flush()
+    db_session.add(City(name='تهران', province_id=province.id))
     db_session.add_all([Specialty(name='برق خودرو'), Specialty(name='موتور')])
     db_session.commit()
 
@@ -149,7 +152,10 @@ def test_upload_limit_and_sort_order_after_delete(client, create_user, reference
 
 
 def test_leaflet_precision_and_patch_validation(client, create_user, db_session, reference_rows):
-    db_session.add(City(name='شیراز'))
+    fars = Province(name='فارس')
+    db_session.add(fars)
+    db_session.flush()
+    db_session.add(City(name='شیراز', province_id=fars.id))
     db_session.add(Specialty(name='غیرفعال', is_active=False))
     db_session.commit()
 
@@ -243,7 +249,14 @@ def test_manager_mine_endpoint_auth_and_isolation(client, create_user, db_sessio
 
 
 def test_public_reference_endpoints_and_multi_filters(client, create_user, db_session, reference_rows):
-    db_session.add_all([City(name='اصفهان'), City(name='شیراز')])
+    isfahan = Province(name='اصفهان')
+    fars = Province(name='فارس')
+    db_session.add_all([isfahan, fars])
+    db_session.flush()
+    db_session.add_all([
+        City(name='اصفهان', province_id=isfahan.id),
+        City(name='شیراز', province_id=fars.id),
+    ])
     db_session.add_all([Specialty(name='جلوبندی'), Specialty(name='غیرفعال', is_active=False)])
     db_session.commit()
 
