@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from postgres_test_database import (
+from tests.modules.vehicles.postgres_test_database import (
     build_temporary_database_url,
     generate_temporary_database_name,
 )

@@ -6,7 +6,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.testing.database_config import resolve_test_database_url
-from postgres_test_database import (
+from tests.modules.vehicles.postgres_test_database import (
     build_temporary_database_url,
     generate_temporary_database_name,
 )
@@ -17,6 +17,8 @@ def db_session():
     from app.db.base import Base
     import app.modules.auth.models
     import app.modules.vehicles.models
+    import app.modules.workshops.models
+    import app.modules.bookings.models
 
     server_url = os.getenv("POSTGRES_TEST_SERVER_URL")
 
@@ -26,6 +28,18 @@ def db_session():
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
+
+        removed_constraints = []
+        from sqlalchemy import CheckConstraint
+
+        for table in Base.metadata.tables.values():
+            for constraint in list(table.constraints):
+                if (
+                    isinstance(constraint, CheckConstraint)
+                    and "INTERVAL" in str(constraint.sqltext).upper()
+                ):
+                    table.constraints.remove(constraint)
+                    removed_constraints.append((table, constraint))
 
         try:
             import app.modules.workshops.models  # noqa: F401
@@ -59,6 +73,8 @@ def db_session():
             try:
                 Base.metadata.drop_all(engine)
             finally:
+                for table, constraint in removed_constraints:
+                    table.constraints.add(constraint)
                 engine.dispose()
 
         return
@@ -204,5 +220,89 @@ def create_vehicle(db_session, create_user, create_vehicle_model):
         db_session.commit()
         db_session.refresh(vehicle)
         return vehicle
+
+    return _create
+
+
+@pytest.fixture
+def create_history_workshop(db_session, create_user):
+    from app.modules.auth.models import UserRole
+    from app.modules.workshops.models import City, Workshop
+
+    def _create():
+        manager = create_user(
+            phone=f"0912{str(id(db_session))[-3:]}0001",
+            role=UserRole.SHOP_MANAGER,
+        )
+        city = City(name="History Test City")
+        db_session.add(city)
+        db_session.flush()
+
+        workshop = Workshop(
+            manager_id=manager.id,
+            name="History Test Workshop",
+            phone="02112345678",
+            city_id=city.id,
+            address="Tehran",
+            latitude=35.7,
+            longitude=51.4,
+            is_active=True,
+            change_deadline_hours=12,
+        )
+        db_session.add(workshop)
+        db_session.commit()
+        db_session.refresh(workshop)
+        return workshop
+
+    return _create
+
+
+@pytest.fixture
+def create_history_slot(db_session, create_history_workshop):
+    from datetime import date, time, timedelta
+    from app.modules.workshops.models import SlotStatus, TimeSlot
+
+    def _create(workshop, days_ahead=3):
+        slot = TimeSlot(
+            shop_id=workshop.id,
+            template_id=None,
+            slot_date=date.today() + timedelta(days=days_ahead),
+            start_time=time(8, 0),
+            end_time=time(12, 0),
+            capacity=5,
+            status=SlotStatus.OPEN,
+        )
+        db_session.add(slot)
+        db_session.commit()
+        db_session.refresh(slot)
+        return slot
+
+    return _create
+
+
+@pytest.fixture
+def create_history_appointment(db_session):
+    from datetime import datetime, timezone
+    from app.modules.bookings.models import Appointment, AppointmentStatus
+
+    def _create(vehicle, workshop, slot, status=AppointmentStatus.ATTENDED,
+                shop_note="History test note"):
+        appointment = Appointment(
+            customer_id=vehicle.owner_id,
+            vehicle_id=vehicle.id,
+            shop_id=workshop.id,
+            slot_id=slot.id,
+            status=status,
+            shop_note=shop_note,
+            cancelled_at=(
+                datetime.now(timezone.utc)
+                if status == AppointmentStatus.CANCELLED
+                else None
+            ),
+        )
+        db_session.add(appointment)
+        db_session.commit()
+        db_session.refresh(appointment)
+        return appointment
 
     return _create

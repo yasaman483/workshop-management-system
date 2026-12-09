@@ -1,10 +1,11 @@
-from fastapi import FastAPI
+﻿from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.core.config import settings
 from app.db.session import engine
 from app.modules.auth.router import router as auth_router
+from app.modules.bookings.router import router as bookings_router
 from app.modules.vehicles.router import router as vehicles_router
 from app.modules.workshops.router import router as workshop_router
 
@@ -23,6 +24,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(bookings_router)
 app.include_router(vehicles_router)
 app.include_router(workshop_router)
 

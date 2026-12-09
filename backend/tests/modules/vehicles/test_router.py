@@ -751,3 +751,118 @@ def test_non_customer_cannot_delete_vehicle(
     )
 
     assert response.status_code == 403
+
+# Vehicle appointment history
+
+def test_vehicle_appointment_history_requires_authentication(client):
+    response = client.get("/vehicles/1/appointment-history")
+    assert response.status_code == 401
+
+
+def test_customer_can_get_vehicle_appointment_history(
+    client, create_user, create_vehicle, create_history_workshop,
+    create_history_slot, create_history_appointment
+):
+    from app.modules.bookings.models import AppointmentStatus
+
+    customer = create_user(phone="09121110001")
+    vehicle = create_vehicle(owner=customer)
+    workshop = create_history_workshop()
+
+    expected_statuses = [
+        AppointmentStatus.ATTENDED,
+        AppointmentStatus.CANCELLED,
+        AppointmentStatus.NO_SHOW,
+        AppointmentStatus.BOOKED,
+    ]
+
+    for index, status in enumerate(expected_statuses):
+        slot = create_history_slot(workshop, days_ahead=4 + index)
+        create_history_appointment(
+            vehicle, workshop, slot, status=status,
+            shop_note=f"Note {status.value}",
+        )
+
+    response = client.get(
+        f"/vehicles/{vehicle.id}/appointment-history",
+        headers=auth_headers(customer),
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 4
+    assert [item["status"] for item in data] == [
+        status.value for status in reversed(expected_statuses)
+    ]
+    assert all(item["vehicle_id"] == vehicle.id for item in data)
+    assert all(item["shop_id"] == workshop.id for item in data)
+    assert all(item["shop_name"] == workshop.name for item in data)
+    assert all(item["shop_note"] is not None for item in data)
+    assert all("appointment_id" in item for item in data)
+    assert all("slot_date" in item for item in data)
+    assert all("start_time" in item and "end_time" in item for item in data)
+
+
+def test_vehicle_appointment_history_returns_empty_list(
+    client, create_user, create_vehicle
+):
+    customer = create_user(phone="09121110002")
+    vehicle = create_vehicle(owner=customer)
+
+    response = client.get(
+        f"/vehicles/{vehicle.id}/appointment-history",
+        headers=auth_headers(customer),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_customer_cannot_get_another_customers_vehicle_history(
+    client, create_user, create_vehicle
+):
+    owner = create_user(phone="09121110003")
+    another_customer = create_user(phone="09121110004")
+    vehicle = create_vehicle(owner=owner)
+
+    response = client.get(
+        f"/vehicles/{vehicle.id}/appointment-history",
+        headers=auth_headers(another_customer),
+    )
+
+    assert response.status_code == 404
+
+
+def test_customer_cannot_get_soft_deleted_vehicle_history(
+    client, create_user, create_vehicle
+):
+    from datetime import datetime, timezone
+
+    customer = create_user()
+    vehicle = create_vehicle(
+        owner=customer,
+        deleted_at=datetime.now(timezone.utc),
+    )
+
+    response = client.get(
+        f"/vehicles/{vehicle.id}/appointment-history",
+        headers=auth_headers(customer),
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("role", [UserRole.SHOP_MANAGER, UserRole.ADMIN])
+def test_non_customer_cannot_get_vehicle_appointment_history(
+    client, create_user, create_vehicle, role
+):
+    owner = create_user(phone="09121110005")
+    vehicle = create_vehicle(owner=owner)
+    user = create_user(phone="09121110006", role=role)
+
+    response = client.get(
+        f"/vehicles/{vehicle.id}/appointment-history",
+        headers=auth_headers(user),
+    )
+
+    assert response.status_code == 403
