@@ -84,6 +84,24 @@ export interface AvailabilitySlot {
   availability: 'OPEN' | 'FULL'
 }
 
+export type AppointmentState = 'BOOKED' | 'ATTENDED' | 'CANCELLED' | 'NO_SHOW'
+
+export interface ManagerAppointment {
+  id: number
+  status: AppointmentState
+  slot_id: number
+  slot_date: string
+  start_time: string
+  end_time: string
+  customer: { first_name: string; last_name: string; phone: string }
+  vehicle: { brand: string; model: string; plate_number: string }
+  customer_note: string | null
+  shop_note: string | null
+  created_at: string
+  cancelled_at: string | null
+  cancel_reason: string | null
+}
+
 export class ApiError extends Error {
   status: number
 
@@ -266,4 +284,10 @@ export const api = {
     request<AvailabilitySlot[]>(
       `/workshops/${id}/availability?from_date=${from_date}&to_date=${to_date}`,
     ),
+  workshopAppointments: (id: number) => {
+    const params = new URLSearchParams({ status: 'BOOKED', limit: '200' })
+    return request<ManagerAppointment[]>(`/workshops/${id}/appointments?${params}`, {
+      authenticated: true,
+    })
+  },
 }

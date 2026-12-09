@@ -7,6 +7,7 @@ import {
   rolePath,
   type AuthUser,
   type AvailabilitySlot,
+  type ManagerAppointment,
   type City,
   type Holiday,
   type Specialty,
@@ -338,6 +339,10 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [availabilityShopId, setAvailabilityShopId] = useState<number | null>(null)
   const [availabilityFrom, setAvailabilityFrom] = useState('')
   const [availabilityTo, setAvailabilityTo] = useState('')
+  const [bookedAppointments, setBookedAppointments] = useState<ManagerAppointment[]>([])
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false)
+  const [appointmentsError, setAppointmentsError] = useState('')
+  const [appointmentsAttempt, setAppointmentsAttempt] = useState(0)
 
   const selected = useMemo(
     () => mine.find((shop) => shop.id === selectedId) ?? null,
@@ -465,6 +470,28 @@ function App({ embedded = false }: { embedded?: boolean }) {
       active = false
     }
   }, [selectedId, notify])
+
+  useEffect(() => {
+    if (!selectedId) {
+      setBookedAppointments([])
+      setAppointmentsLoading(false)
+      setAppointmentsError('')
+      return
+    }
+    let active = true
+    setAppointmentsLoading(true)
+    setAppointmentsError('')
+    api.workshopAppointments(selectedId)
+      .then((rows) => { if (active) setBookedAppointments(rows) })
+      .catch((error: unknown) => {
+        if (active) {
+          setBookedAppointments([])
+          setAppointmentsError(error instanceof Error ? error.message : 'دریافت نوبت‌ها انجام نشد.')
+        }
+      })
+      .finally(() => { if (active) setAppointmentsLoading(false) })
+    return () => { active = false }
+  }, [selectedId, appointmentsAttempt])
 
   function chooseShop(shop: Workshop, managed: boolean) {
     setSelectedId(managed ? shop.id : null)
@@ -756,6 +783,9 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <a className={activeSection === 'my-workshops' ? 'active' : ''} aria-current={activeSection === 'my-workshops' ? 'location' : undefined} href="#my-workshops">
             <b><NavIcon name="store" /></b>تعمیرگاه‌های من
           </a>
+          <a className={activeSection === 'appointments' ? 'active' : ''} aria-current={activeSection === 'appointments' ? 'location' : undefined} href="#appointments">
+            <b><NavIcon name="calendar" /></b>نوبت‌های رزروشده
+          </a>
           <a className={activeSection === 'register' ? 'active' : ''} aria-current={activeSection === 'register' ? 'location' : undefined} href="#register">
             <b><NavIcon name="plus" /></b>ثبت تعمیرگاه
           </a>
@@ -966,6 +996,83 @@ function App({ embedded = false }: { embedded?: boolean }) {
               </p>
             )}
           </div>
+        </section>
+
+        <section className="section" id="appointments">
+          <div className="section-head">
+            <div>
+              <h2>نوبت‌های رزروشده</h2>
+              <p>نوبت‌های ثبت‌شده برای تعمیرگاه انتخاب‌شده را مشاهده کنید.</p>
+            </div>
+            <div className="section-tools">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setAppointmentsAttempt((attempt) => attempt + 1)}
+                disabled={!selectedId || appointmentsLoading}
+              >
+                {appointmentsLoading ? 'در حال دریافت…' : 'به‌روزرسانی'}
+              </button>
+            </div>
+          </div>
+          <div className="toolbar card appointments-toolbar">
+            <div className="control">
+              <label htmlFor="appointments-workshop">تعمیرگاه</label>
+              <select
+                id="appointments-workshop"
+                value={selectedId ?? ''}
+                onChange={(event) => setSelectedId(event.target.value ? Number(event.target.value) : null)}
+                disabled={mine.length === 0}
+              >
+                {mine.length === 0 && <option value="">تعمیرگاهی ثبت نشده است</option>}
+                {mine.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
+              </select>
+            </div>
+          </div>
+          {appointmentsError && (
+            <div className="api-note appointments-error" role="alert">
+              <span>{appointmentsError}</span>
+              <button type="button" className="quiet" onClick={() => setAppointmentsAttempt((attempt) => attempt + 1)}>
+                تلاش دوباره
+              </button>
+            </div>
+          )}
+          {!appointmentsError && !selectedId && (
+            <p className="api-note">برای دیدن نوبت‌ها ابتدا یک تعمیرگاه ثبت یا انتخاب کنید.</p>
+          )}
+          {!appointmentsError && selectedId && appointmentsLoading && (
+            <p className="api-note" role="status">در حال دریافت نوبت‌های رزروشده…</p>
+          )}
+          {!appointmentsError && selectedId && !appointmentsLoading && bookedAppointments.length === 0 && (
+            <p className="api-note">برای این تعمیرگاه نوبت رزروشده‌ای وجود ندارد.</p>
+          )}
+          {!appointmentsError && bookedAppointments.length > 0 && (
+            <div className="appointment-list">
+              {bookedAppointments.map((appointment) => (
+                <article className="card manager-appointment-card" key={appointment.id}>
+                  <div className="appointment-card-head">
+                    <div>
+                      <h3>{appointment.customer.first_name} {appointment.customer.last_name}</h3>
+                      <a href={`tel:${appointment.customer.phone}`} dir="ltr">{appointment.customer.phone}</a>
+                    </div>
+                    <span className="status"><i className="dot" />رزروشده</span>
+                  </div>
+                  <div className="appointment-details">
+                    <span><small>خودرو</small><strong>{appointment.vehicle.brand} {appointment.vehicle.model}</strong></span>
+                    <span><small>پلاک</small><strong dir="ltr">{appointment.vehicle.plate_number}</strong></span>
+                    <span><small>تاریخ</small><strong>{formatDate(appointment.slot_date)}</strong></span>
+                    <span><small>ساعت</small><strong dir="ltr">{appointment.start_time.slice(0, 5)} تا {appointment.end_time.slice(0, 5)}</strong></span>
+                  </div>
+                  {(appointment.customer_note || appointment.shop_note) && (
+                    <div className="appointment-notes">
+                      {appointment.customer_note && <p><b>یادداشت مشتری:</b> {appointment.customer_note}</p>}
+                      {appointment.shop_note && <p><b>یادداشت تعمیرگاه:</b> {appointment.shop_note}</p>}
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="section" id="register">
