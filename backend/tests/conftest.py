@@ -6,6 +6,28 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from contextlib import contextmanager
+
+
+@contextmanager
+def _without_postgres_only_checks(metadata):
+    """SQLite cannot create CHECKs that use INTERVAL; hide them while creating tables."""
+    from sqlalchemy import CheckConstraint
+
+    removed = []
+    for table in metadata.tables.values():
+        for constraint in list(table.constraints):
+            if (
+                isinstance(constraint, CheckConstraint)
+                and "INTERVAL" in str(constraint.sqltext).upper()
+            ):
+                table.constraints.remove(constraint)
+                removed.append((table, constraint))
+    try:
+        yield
+    finally:
+        for table, constraint in removed:
+            table.constraints.add(constraint)
 
 
 @pytest.fixture
@@ -21,46 +43,26 @@ def valid_user_data():
 @pytest.fixture
 def db_session():
     from app.db.base import Base
-    import app.modules.auth.models
+    import app.modules.auth.models  # noqa: F401
+    import app.modules.vehicles.models  # noqa: F401
+    import app.modules.workshops.models  # noqa: F401
 
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-
-    from sqlalchemy import CheckConstraint
-
-    removed_constraints = []
-    for table in Base.metadata.tables.values():
-        for constraint in list(table.constraints):
-            if (
-                isinstance(constraint, CheckConstraint)
-                and "INTERVAL" in str(constraint.sqltext).upper()
-            ):
-                table.constraints.remove(constraint)
-                removed_constraints.append((table, constraint))
-
-    try:
+    with _without_postgres_only_checks(Base.metadata):
         Base.metadata.create_all(engine)
-        TestingSession = sessionmaker(
-            bind=engine,
-            autoflush=False,
-            expire_on_commit=False,
-        )
-        session = TestingSession()
-        try:
-            yield session
-        finally:
-            session.close()
-    finally:
-        try:
-            Base.metadata.drop_all(engine)
-        finally:
-            for table, constraint in removed_constraints:
-                table.constraints.add(constraint)
-            engine.dispose()
 
+    TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    session = TestingSession()
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
 
 
 @pytest.fixture
