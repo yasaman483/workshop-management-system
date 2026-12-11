@@ -10,6 +10,38 @@ export class ApiError extends Error {
 }
 
 function errorMessage(status, body, path = '') {
+  if (path.startsWith('/admin')) {
+    const detail = String(body?.detail || '');
+    if (status === 409) {
+      if (detail.includes('Phone number is already registered')) return 'این شماره تلفن قبلاً ثبت شده است.';
+      if (detail.includes('own account')) return 'نمی‌توانید حساب خودتان را غیرفعال کنید.';
+      if (detail.includes('built-in admin')) return 'حساب مدیر پیش‌فرض سامانه قابل غیرفعال‌سازی نیست.';
+      if (detail.includes('Specialty is used')) return 'این تخصص در یک یا چند تعمیرگاه استفاده می‌شود؛ به‌جای حذف آن را غیرفعال کنید.';
+      if (detail.includes('specialty with this name')) return 'تخصصی با این نام از قبل وجود دارد.';
+      if (detail.includes('does not belong')) return 'این مورد متعلق به همین بخش نیست.';
+      if (detail.includes('brand with this name')) return 'برندی با این نام از قبل وجود دارد.';
+      if (detail.includes('has a model with this name')) return 'این برند قبلاً مدلی با این نام دارد.';
+      if (detail.includes('has models')) return 'این برند مدل دارد؛ ابتدا مدل‌های آن را حذف کنید.';
+      if (detail.includes('used by one or more vehicles')) return 'این مدل در یک یا چند خودرو استفاده شده و قابل حذف نیست.';
+      return 'این عملیات با وضعیت فعلی سامانه سازگار نیست.';
+    }
+    if (status === 404) return 'کاربر، تعمیرگاه یا مورد درخواستی پیدا نشد.';
+    if (status === 403) {
+      if (detail.includes('inactive')) return 'حساب شما غیرفعال شده است.';
+      return 'دسترسی به بخش مدیریت برای این حساب مجاز نیست.';
+    }
+    if (status === 401) return 'نشست شما منقضی شده است. دوباره وارد شوید.';
+    if (status === 422) {
+      const field = body?.detail?.[0]?.loc?.at(-1);
+      if (field === 'phone') return 'شماره تلفن را به صورت 09123456789 وارد کنید.';
+      if (field === 'password') return 'رمز عبور باید ۸ تا ۶۴ کاراکتر، شامل حرف و عدد باشد.';
+      if (field === 'name') return 'نام وارد شده معتبر نیست.';
+      if (field === 'vehicle_type') return 'نوع خودرو را انتخاب کنید.';
+      if (field === 'reason') return 'دلیل غیرفعال‌سازی را وارد کنید.';
+      return 'اطلاعات واردشده معتبر نیست.';
+    }
+    return 'عملیات مدیریت انجام نشد. دوباره تلاش کنید.';
+  }
   if (path.startsWith('/appointments')) {
     if (status === 404) return 'نوبت یا زمان انتخاب‌شده پیدا نشد. اطلاعات را دوباره دریافت کنید.';
     if (status === 409) {
@@ -101,6 +133,35 @@ export const api = {
   listWorkshopSpecialties: () => request('/workshops/specialties'),
   workshopAvailability: (workshopId, fromDate, toDate = fromDate) => request(`/workshops/${workshopId}/availability?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`),
   listAppointments: () => request('/appointments', { authenticated: true }),
+  adminMe: () => request('/admin/me', { authenticated: true }),
+  createAdmin: body => request('/admin/admins', { method: 'POST', body, authenticated: true }),
+  adminUsers: (filters = {}) => {
+    const params = new URLSearchParams({ page: '1', page_size: '100' });
+    if (filters.role) params.set('role', filters.role);
+    if (typeof filters.isActive === 'boolean') params.set('is_active', String(filters.isActive));
+    if (filters.search?.trim()) params.set('search', filters.search.trim());
+    return request(`/admin/users?${params}`, { authenticated: true });
+  },
+  adminUser: id => request(`/admin/users/${id}`, { authenticated: true }),
+  adminActivateUser: id => request(`/admin/users/${id}/activate`, { method: 'POST', authenticated: true }),
+  adminDeactivateUser: id => request(`/admin/users/${id}/deactivate`, { method: 'POST', authenticated: true }),
+  adminActivateWorkshop: id => request(`/admin/workshops/${id}/activate`, { method: 'POST', authenticated: true }),
+  adminDeactivateWorkshop: (id, reason) => request(`/admin/workshops/${id}/deactivate`, { method: 'POST', body: { reason }, authenticated: true }),
+  adminSpecialties: (filters = {}) => {
+    const params = new URLSearchParams();
+    if (typeof filters.isActive === 'boolean') params.set('is_active', String(filters.isActive));
+    const suffix = params.toString();
+    return request(`/admin/specialties${suffix ? `?${suffix}` : ''}`, { authenticated: true });
+  },
+  adminCreateSpecialty: name => request('/admin/specialties', { method: 'POST', body: { name }, authenticated: true }),
+  adminUpdateSpecialty: (id, body) => request(`/admin/specialties/${id}`, { method: 'PATCH', body, authenticated: true }),
+  adminDeleteSpecialty: id => request(`/admin/specialties/${id}`, { method: 'DELETE', authenticated: true }),
+  adminCreateBrand: name => request('/admin/vehicle-brands', { method: 'POST', body: { name }, authenticated: true }),
+  adminDeleteBrand: id => request(`/admin/vehicle-brands/${id}`, { method: 'DELETE', authenticated: true }),
+  adminCreateModel: (brandId, body) => request(`/admin/vehicle-brands/${brandId}/models`, { method: 'POST', body, authenticated: true }),
+  adminDeleteModel: id => request(`/admin/vehicle-models/${id}`, { method: 'DELETE', authenticated: true }),
+  listBrands: () => request('/vehicle-brands', { authenticated: true }),
+  listModels: brandId => request(`/vehicle-brands/${brandId}/models`, { authenticated: true }),
   createAppointment: body => request('/appointments', { method: 'POST', body, authenticated: true }),
   cancelAppointment: (appointmentId, cancelReason = null) => request(`/appointments/${appointmentId}/cancel`, { method: 'POST', body: { cancel_reason: cancelReason }, authenticated: true }),
   rescheduleAppointment: (appointmentId, newSlotId) => request(`/appointments/${appointmentId}/reschedule`, { method: 'POST', body: { new_slot_id: newSlotId }, authenticated: true }),
