@@ -172,7 +172,7 @@ def create_vehicle(db_session, create_user, create_vehicle_model):
 @pytest.fixture
 def create_workshop(db_session, create_user):
     from app.modules.auth.models import UserRole
-    from app.modules.workshops.models import City, Workshop
+    from app.modules.workshops.models import City, Province, Workshop
 
     def _create(manager=None, is_active=True, change_deadline_hours=12):
         if manager is None:
@@ -181,9 +181,21 @@ def create_workshop(db_session, create_user):
                 role=UserRole.SHOP_MANAGER,
             )
 
-        city = City(name="?????")
-        db_session.add(city)
-        db_session.flush()
+        province = db_session.query(Province).first()
+        if province is None:
+            province = Province(name="Test Province")
+            db_session.add(province)
+            db_session.flush()
+
+        city = (
+            db_session.query(City)
+            .filter_by(name="?????", province_id=province.id)
+            .first()
+        )
+        if city is None:
+            city = City(name="?????", province_id=province.id)
+            db_session.add(city)
+            db_session.flush()
 
         workshop = Workshop(
             manager_id=manager.id,
@@ -249,6 +261,7 @@ def booking_context(db_session, create_user):
     )
     from app.modules.workshops.models import (
         City,
+        Province,
         Workshop,
         TimeSlot,
         SlotStatus,
@@ -282,7 +295,11 @@ def booking_context(db_session, create_user):
     )
     db_session.add(vehicle)
 
-    city = City(name="Tehran")
+    province = Province(name="Booking Test Province")
+    db_session.add(province)
+    db_session.flush()
+
+    city = City(name="Tehran", province_id=province.id)
     db_session.add(city)
     db_session.flush()
 

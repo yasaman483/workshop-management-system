@@ -25,7 +25,7 @@ CATALOG = migration.CATALOG
 
 
 def test_catalog_seed_counts_and_contents(db_url, alembic_config):
-    command.upgrade(alembic_config, "head")
+    command.upgrade(alembic_config, "0003_vehicle_catalog")
 
     expected_entries = {
         (brand, model, vehicle_type)
@@ -61,7 +61,7 @@ def test_catalog_seed_counts_and_contents(db_url, alembic_config):
 
 
 def test_catalog_uses_quik_spelling(db_url, alembic_config):
-    command.upgrade(alembic_config, "head")
+    command.upgrade(alembic_config, "0003_vehicle_catalog")
 
     engine = create_engine(db_url)
     try:
@@ -99,7 +99,7 @@ def test_existing_matching_records_are_not_duplicated(
     finally:
         engine.dispose()
 
-    command.upgrade(alembic_config, "head")
+    command.upgrade(alembic_config, "0003_vehicle_catalog")
 
     engine = create_engine(db_url)
     try:
@@ -142,7 +142,7 @@ def test_existing_model_with_wrong_type_fails_upgrade(
         engine.dispose()
 
     with pytest.raises(RuntimeError, match="Vehicle catalog conflict"):
-        command.upgrade(alembic_config, "head")
+        command.upgrade(alembic_config, "0003_vehicle_catalog")
 
     engine = create_engine(db_url)
     try:
@@ -179,8 +179,8 @@ def test_downgrade_preserves_preexisting_records(db_url, alembic_config):
     finally:
         engine.dispose()
 
-    command.upgrade(alembic_config, "head")
-    command.downgrade(alembic_config, "0001_refresh_token")
+    command.upgrade(alembic_config, "0003_vehicle_catalog")
+    command.downgrade(alembic_config, "0002_seed_specialties")
 
     engine = create_engine(db_url)
     try:
@@ -209,7 +209,7 @@ def test_downgrade_preserves_preexisting_records(db_url, alembic_config):
 def test_downgrade_fails_if_seeded_model_is_referenced(
     db_url, alembic_config
 ):
-    command.upgrade(alembic_config, "head")
+    command.upgrade(alembic_config, "0003_vehicle_catalog")
 
     engine = create_engine(db_url)
     try:
@@ -233,7 +233,7 @@ def test_downgrade_fails_if_seeded_model_is_referenced(
         engine.dispose()
 
     with pytest.raises(RuntimeError, match="referenced by existing vehicles"):
-        command.downgrade(alembic_config, "0001_refresh_token")
+        command.downgrade(alembic_config, "0002_seed_specialties")
 
     engine = create_engine(db_url)
     try:
@@ -253,9 +253,9 @@ def test_downgrade_fails_if_seeded_model_is_referenced(
 
 
 def test_upgrade_downgrade_upgrade_works(db_url, alembic_config):
-    command.upgrade(alembic_config, "head")
-    command.downgrade(alembic_config, "0001_refresh_token")
-    command.upgrade(alembic_config, "head")
+    command.upgrade(alembic_config, "0003_vehicle_catalog")
+    command.downgrade(alembic_config, "0002_seed_specialties")
+    command.upgrade(alembic_config, "0003_vehicle_catalog")
 
     engine = create_engine(db_url)
     try:

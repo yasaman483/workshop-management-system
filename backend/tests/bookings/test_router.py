@@ -21,6 +21,7 @@ def booking_context(db_session, create_user):
     )
     from app.modules.workshops.models import (
         City,
+        Province,
         Workshop,
         TimeSlot,
         SlotStatus,
@@ -54,7 +55,11 @@ def booking_context(db_session, create_user):
     )
     db_session.add(vehicle)
 
-    city = City(name="Tehran")
+    province = Province(name="Booking Router Test Province")
+    db_session.add(province)
+    db_session.flush()
+
+    city = City(name="Tehran", province_id=province.id)
     db_session.add(city)
     db_session.flush()
 
