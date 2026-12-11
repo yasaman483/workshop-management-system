@@ -9,6 +9,7 @@ from app.modules.bookings.router import router as bookings_router
 from app.modules.vehicles.router import router as vehicles_router
 from app.modules.workshops.router import router as workshop_router
 from app.modules.admin.router import router as admin_router
+from app.modules.reviews.router import router as reviews_router
 
 from contextlib import asynccontextmanager
 from app.modules.auth.fixed_admin import ensure_fixed_admin
@@ -38,6 +39,7 @@ app.include_router(bookings_router)
 app.include_router(vehicles_router)
 app.include_router(workshop_router)
 app.include_router(admin_router)
+app.include_router(reviews_router)
 
 
 @app.get("/")
