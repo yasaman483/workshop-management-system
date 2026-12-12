@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     SMS_MAX_ATTEMPTS: int = Field(default=3, ge=1, le=10)
     SMS_RETRY_DELAY_SECONDS: int = Field(default=60, ge=1)
     SMS_POLL_SECONDS: int = Field(default=30, ge=1)
+    REMINDER_POLL_SECONDS: int = Field(default=60, ge=1)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

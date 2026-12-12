@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from app.modules.auth.fixed_admin import ensure_fixed_admin
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.modules.notifications.sms_worker import process_sms_queue
+from app.modules.notifications.reminders import enqueue_appointment_reminders
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_fixed_admin(SessionLocal)
@@ -27,6 +28,14 @@ async def lifespan(app: FastAPI):
             trigger="interval",
             seconds=settings.SMS_POLL_SECONDS,
             id="process_sms_queue",
+            max_instances=1,
+            coalesce=True,
+        )
+        scheduler.add_job(
+            enqueue_appointment_reminders,
+            trigger="interval",
+            seconds=settings.REMINDER_POLL_SECONDS,
+            id="enqueue_appointment_reminders",
             max_instances=1,
             coalesce=True,
         )

@@ -325,6 +325,7 @@ def reschedule_appointment(
         raise SlotFullError()
 
     appointment.slot_id = new_slot.id
+    appointment.reminder_sent_at = None
 
     try:
         add_appointment_notification(

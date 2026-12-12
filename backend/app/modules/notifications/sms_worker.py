@@ -1,6 +1,7 @@
 import logging
 import random
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
 
@@ -14,7 +15,7 @@ from app.modules.notifications.models import (
     SMSStatus,
 )
 from app.modules.notifications.smsir import SMSSendError, send_sms
-
+from app.modules.workshops.models import TimeSlot
 
 logger = logging.getLogger(__name__)
 
@@ -26,20 +27,45 @@ EVENT_TYPES = (
 
 
 def is_current_message(db, notification: Notification | None) -> bool:
-    if notification is None or notification.type not in EVENT_TYPES:
+    if notification is None:
         return False
 
     appointment = db.get(Appointment, notification.appointment_id)
     if appointment is None:
         return False
 
-    latest_id = db.scalar(
+    latest_event_id = db.scalar(
         select(func.max(Notification.id)).where(
             Notification.appointment_id == appointment.id,
             Notification.type.in_(EVENT_TYPES),
         )
-    )
-    if notification.id != latest_id:
+    ) or 0
+
+    if notification.type == NotificationType.APPOINTMENT_REMINDER:
+        if appointment.status != AppointmentStatus.BOOKED:
+            return False
+
+        if notification.id <= latest_event_id:
+            return False
+
+        if appointment.reminder_sent_at is not None:
+            return False
+
+        slot = db.get(TimeSlot, appointment.slot_id)
+        if slot is None:
+            return False
+
+        slot_start = datetime.combine(
+            slot.slot_date,
+            slot.start_time,
+            tzinfo=ZoneInfo("Asia/Tehran"),
+        )
+        return slot_start > datetime.now(timezone.utc)
+
+    if notification.type not in EVENT_TYPES:
+        return False
+
+    if notification.id != latest_event_id:
         return False
 
     if notification.type == NotificationType.APPOINTMENT_CANCELLED:
@@ -113,6 +139,29 @@ def process_one_sms(sms_id: int) -> None:
             sms.provider_message_id = message_id
             sms.sent_at = datetime.now(timezone.utc)
             sms.last_error = None
+
+            if notification.type == NotificationType.APPOINTMENT_REMINDER:
+                newer_event = (
+                    select(Notification.id)
+                    .where(
+                        Notification.appointment_id == Appointment.id,
+                        Notification.type.in_(EVENT_TYPES),
+                        Notification.id > notification.id,
+                    )
+                    .correlate(Appointment)
+                    .exists()
+                )
+
+                db.execute(
+                    update(Appointment)
+                    .where(
+                        Appointment.id == notification.appointment_id,
+                        Appointment.status == AppointmentStatus.BOOKED,
+                        ~newer_event,
+                    )
+                    .values(reminder_sent_at=sms.sent_at)
+                    .execution_options(synchronize_session=False)
+                )
 
         db.commit()
 
