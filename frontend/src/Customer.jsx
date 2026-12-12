@@ -5,6 +5,8 @@ import { api } from './api.js';
 import { addDateDays, formatJalaliDate, formatJalaliInput, gregorianToday, parseJalaliDate } from './dates.js';
 import SearchPicker from './SearchPicker.jsx';
 import Vehicles from './Vehicles.jsx';
+import Notifications, { useNotifications } from './notifications.jsx';
+import WorkshopReviews, { ReviewForm } from './reviews.jsx';
 import './dashboard.css';
 
 export const services = ['سرویس دوره‌ای', 'تعویض روغن', 'تعمیر موتور', 'برق خودرو'];
@@ -27,7 +29,7 @@ function isFutureSlot(slot) {
   return slot.start_time.slice(0, 5) > nowInTehran;
 }
 
-export function Appointments({ appointments, onCancel, onReschedule, onRetry, loading = false, error = '', cancelingId = null }) {
+export function Appointments({ appointments, onCancel, onReschedule, onRetry, onReview, loading = false, error = '', cancelingId = null }) {
   if (loading) return <p role="status">در حال دریافت نوبت‌ها…</p>;
   if (error) return <div className="vehicle-error"><p className="error" role="alert">{error}</p><button className="secondary" onClick={onRetry}>دریافت دوبارهٔ نوبت‌ها</button></div>;
   return appointments.length ? <div className="panel-list">{appointments.map(item => <article key={item.id} className="panel-item">
@@ -37,6 +39,7 @@ export function Appointments({ appointments, onCancel, onReschedule, onRetry, lo
     {item.customer_note && <p>{item.customer_note}</p>}
     <span className="tag">{appointmentStatus[item.status] || item.status}</span>
     {item.status === 'BOOKED' && <p className="vehicle-actions"><button className="secondary" disabled={cancelingId === item.id} onClick={() => onReschedule(item)}>تغییر زمان</button><button className="danger-button" disabled={cancelingId === item.id} onClick={() => onCancel(item.id)}>{cancelingId === item.id ? 'در حال لغو…' : 'لغو نوبت'}</button></p>}
+    {item.status === 'ATTENDED' && <p className="vehicle-actions"><button className="secondary" onClick={() => onReview?.(item)}>ثبت نظر و امتیاز</button></p>}
   </article>)}</div> : <Empty icon="calendar">هنوز نوبتی ثبت نشده است.</Empty>;
 }
 
@@ -82,6 +85,10 @@ export default function Customer() {
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotsError, setSlotsError] = useState('');
   const [selectedSlotId, setSelectedSlotId] = useState('');
+  const [reviewTarget, setReviewTarget] = useState(null);
+  const [reviewNotice, setReviewNotice] = useState('');
+  const [reviewsWorkshopId, setReviewsWorkshopId] = useState(null);
+  const notifications = useNotifications(modal === null || modal === 'notifications');
   const cityOptions = cities.map(item => ({ value: String(item.id), label: item.name }));
   const specialtyOptions = specialties.map(item => ({ value: String(item.id), label: item.name }));
   const next = [...appointments].filter(item => item.status === 'BOOKED' && item.slot_date && isFutureSlot(item)).sort((a, b) => `${a.slot_date}${a.start_time}`.localeCompare(`${b.slot_date}${b.start_time}`))[0];
@@ -203,7 +210,26 @@ export default function Customer() {
     if (id === 'home') { setModal(null); return; }
     if (id === 'search') setQuery(search);
     if (id === 'book') { setBookingError(''); setReschedulingId(null); setSelectedDate(''); setDateInput(''); setSelectedSlotId(''); }
+    if (id === 'notifications') notifications.loadList();
     setModal(id);
+  }
+
+  function startReview(item) {
+    setReviewTarget(item);
+    setReviewNotice('');
+    setModal('review');
+  }
+
+  async function submitReview(body) {
+    await api.createReview(body);
+    setReviewNotice('نظر شما با موفقیت ثبت شد؛ ممنون از بازخورد شما!');
+    setReviewTarget(null);
+    setModal('appointments');
+  }
+
+  function openReviews(workshopId) {
+    setReviewsWorkshopId(workshopId);
+    setModal('reviews');
   }
 
   async function reloadAppointments() {
@@ -222,7 +248,7 @@ export default function Customer() {
   async function cancelAppointment(id) {
     setCancelingAppointment(id);
     setAppointmentsError('');
-    try { await api.cancelAppointment(id); await reloadAppointments(); }
+    try { await api.cancelAppointment(id); await reloadAppointments(); notifications.loadCount(); }
     catch (failure) { setAppointmentsError(failure.message); }
     finally { setCancelingAppointment(null); }
   }
@@ -250,6 +276,7 @@ export default function Customer() {
     operation.then(async () => {
       setReschedulingId(null);
       await reloadAppointments();
+      notifications.loadCount();
       setModal('appointments');
     }).catch(failure => {
       setBookingError(failure.message);
@@ -270,8 +297,8 @@ export default function Customer() {
     setSelectedSlotId('');
   }
 
-  const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل' };
-  return <Dashboard role="customer" active={['search', 'appointments', 'profile'].includes(modal) ? modal : 'home'} onAction={action}>
+  const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل', review: 'ثبت نظر و امتیاز', reviews: 'نظرات تعمیرگاه' };
+  return <Dashboard role="customer" active={['search', 'appointments', 'profile'].includes(modal) ? modal : 'home'} onAction={action} unreadCount={notifications.unreadCount}>
     <div className="customer">
       <section className="customer-discovery">
       <h1 className="customer-intro">بهترین خدمات را برای خودروی خود پیدا کنید.</h1>
@@ -302,7 +329,10 @@ export default function Customer() {
           <h3>{item.name}</h3>
           <p>{cities.find(cityItem => cityItem.id === item.city_id)?.name || ''} · {item.address}</p>
           <p>{specialties.filter(specialtyItem => item.specialty_ids.includes(specialtyItem.id)).map(specialtyItem => specialtyItem.name).join('، ')}</p>
-          <button className="primary" onClick={() => { setSelectedWorkshopId(String(item.id)); action('book'); }}>رزرو نوبت</button>
+          <p className="vehicle-actions">
+            <button className="primary" onClick={() => { setSelectedWorkshopId(String(item.id)); action('book'); }}>رزرو نوبت</button>
+            <button className="secondary" onClick={() => openReviews(item.id)}>نظرات و امتیاز</button>
+          </p>
         </article>)}</div> : <Empty icon="search">تعمیرگاهی با این مشخصات پیدا نشد.</Empty>)}
       </>}
       {modal === 'book' && <form className="form-stack" onSubmit={book}>
@@ -353,9 +383,14 @@ export default function Customer() {
         <button className="primary" disabled={savingBooking || carsLoading || !!carsError || !cars.length || workshopsLoading || !!workshopsError || !workshops.length || slotsLoading || !selectedSlotId}>{savingBooking ? 'در حال ثبت…' : reschedulingId ? 'ثبت زمان جدید' : 'ثبت نوبت'}</button>
       </form>}
       {modal === 'cars' && <Vehicles cars={cars} loading={carsLoading} error={carsError} onRetry={() => setCarsAttempt(value => value + 1)} onChange={setCars} />}
-      {modal === 'appointments' && <Appointments appointments={appointments} loading={appointmentsLoading} error={appointmentsError} cancelingId={cancelingAppointment} onCancel={cancelAppointment} onReschedule={startReschedule} onRetry={reloadAppointments} />}
+      {modal === 'appointments' && <>
+        {reviewNotice && <p className="success" role="status">{reviewNotice}</p>}
+        <Appointments appointments={appointments} loading={appointmentsLoading} error={appointmentsError} cancelingId={cancelingAppointment} onCancel={cancelAppointment} onReschedule={startReschedule} onReview={startReview} onRetry={reloadAppointments} />
+      </>}
       {modal === 'history' && <Empty>هنوز خدمتی برای خودروهای شما ثبت نشده است.</Empty>}
-      {modal === 'notifications' && <Empty icon="bell">اعلان جدیدی ندارید.</Empty>}
+      {modal === 'notifications' && <Notifications source={notifications} />}
+      {modal === 'review' && reviewTarget && <ReviewForm appointmentId={reviewTarget.id} shopName={reviewTarget.shop_name} onSubmit={submitReview} />}
+      {modal === 'reviews' && <WorkshopReviews workshopId={reviewsWorkshopId} onCloseModal={() => setModal('search')} />}
       {modal === 'profile' && <AccountPanel />}
     </Modal>}
   </Dashboard>;

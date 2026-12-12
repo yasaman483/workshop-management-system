@@ -10,8 +10,10 @@ import {
   type ManagerAppointment,
   type City,
   type Holiday,
+  type Review,
   type Specialty,
   type Workshop,
+  type WorkshopRating,
   type WorkingDay,
 } from './api.ts'
 import './App.css'
@@ -137,6 +139,8 @@ function NavIcon({ name }: { name: string }) {
     holidays: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M9 15h6"/></>,
     image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></>,
     search: <><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></>,
+    star: <path d="m12 2 3 6.6 7 .9-5.1 4.8 1.3 7L12 17.7 5.8 21.3l1.3-7L2 9.5l7-.9z"/>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
     wrench: <path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4l-3.1 3.1-3-3z"/>,
     user: <><circle cx="12" cy="7" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></>,
     bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
@@ -343,6 +347,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [appointmentsLoading, setAppointmentsLoading] = useState(false)
   const [appointmentsError, setAppointmentsError] = useState('')
   const [appointmentsAttempt, setAppointmentsAttempt] = useState(0)
+  const [shopReviews, setShopReviews] = useState<Review[]>([])
+  const [shopRating, setShopRating] = useState<WorkshopRating | null>(null)
+  const [reviewsLoading, setReviewsLoading] = useState(false)
+  const [reviewsError, setReviewsError] = useState('')
+  const [reviewsAttempt, setReviewsAttempt] = useState(0)
 
   const selected = useMemo(
     () => mine.find((shop) => shop.id === selectedId) ?? null,
@@ -492,6 +501,35 @@ function App({ embedded = false }: { embedded?: boolean }) {
       .finally(() => { if (active) setAppointmentsLoading(false) })
     return () => { active = false }
   }, [selectedId, appointmentsAttempt])
+
+  useEffect(() => {
+    if (!selectedId) {
+      setShopReviews([])
+      setShopRating(null)
+      setReviewsLoading(false)
+      setReviewsError('')
+      return
+    }
+    let active = true
+    setReviewsLoading(true)
+    setReviewsError('')
+    Promise.all([api.workshopReviews(selectedId), api.workshopRating(selectedId)])
+      .then(([rows, rating]) => {
+        if (active) {
+          setShopReviews(rows)
+          setShopRating(rating)
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setShopReviews([])
+          setShopRating(null)
+          setReviewsError(error instanceof Error ? error.message : 'دریافت نظرات انجام نشد.')
+        }
+      })
+      .finally(() => { if (active) setReviewsLoading(false) })
+    return () => { active = false }
+  }, [selectedId, reviewsAttempt])
 
   function chooseShop(shop: Workshop, managed: boolean) {
     setSelectedId(managed ? shop.id : null)
@@ -769,7 +807,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 <h2 id="manager-notifications-title">اعلان‌ها</h2>
                 <button type="button" className="manager-dialog-close" aria-label="بستن" onClick={() => setOpenPopover(null)}><NavIcon name="close" /></button>
               </div>
-              <div className="manager-notifications-empty"><NavIcon name="bell" /><p>اعلان جدیدی ندارید.</p></div>
+              <div className="manager-notifications-empty">
+                <NavIcon name="bell" />
+                <p>اعلان جدیدی ندارید.</p>
+                <p className="api-note">اعلان‌های نوبت (رزرو، لغو و تغییر زمان) برای مشتری ثبت می‌شوند؛ برای پیگیری از بخش «نوبت‌های رزروشده» و «نظرات مشتریان» استفاده کنید.</p>
+              </div>
             </section>
           )}
         </div>
@@ -785,6 +827,9 @@ function App({ embedded = false }: { embedded?: boolean }) {
           </a>
           <a className={activeSection === 'appointments' ? 'active' : ''} aria-current={activeSection === 'appointments' ? 'location' : undefined} href="#appointments">
             <b><NavIcon name="calendar" /></b>نوبت‌های رزروشده
+          </a>
+          <a className={activeSection === 'reviews' ? 'active' : ''} aria-current={activeSection === 'reviews' ? 'location' : undefined} href="#reviews">
+            <b><NavIcon name="star" /></b>نظرات مشتریان
           </a>
           <a className={activeSection === 'register' ? 'active' : ''} aria-current={activeSection === 'register' ? 'location' : undefined} href="#register">
             <b><NavIcon name="plus" /></b>ثبت تعمیرگاه
@@ -1068,6 +1113,65 @@ function App({ embedded = false }: { embedded?: boolean }) {
                       {appointment.customer_note && <p><b>یادداشت مشتری:</b> {appointment.customer_note}</p>}
                       {appointment.shop_note && <p><b>یادداشت تعمیرگاه:</b> {appointment.shop_note}</p>}
                     </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="section" id="reviews">
+          <div className="section-head">
+            <div>
+              <h2>نظرات مشتریان</h2>
+              <p>امتیاز و نظرهای ثبت‌شده برای تعمیرگاه انتخاب‌شده.</p>
+            </div>
+            <div className="section-tools">
+              {shopRating && shopRating.review_count > 0 && (
+                <span className="chip">
+                  میانگین {shopRating.average_rating.toLocaleString('fa-IR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} از ۵ · {shopRating.review_count.toLocaleString('fa-IR')} نظر
+                </span>
+              )}
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setReviewsAttempt((attempt) => attempt + 1)}
+                disabled={!selectedId || reviewsLoading}
+              >
+                {reviewsLoading ? 'در حال دریافت…' : 'به‌روزرسانی'}
+              </button>
+            </div>
+          </div>
+          {reviewsError && (
+            <div className="api-note appointments-error" role="alert">
+              <span>{reviewsError}</span>
+              <button type="button" className="quiet" onClick={() => setReviewsAttempt((attempt) => attempt + 1)}>
+                تلاش دوباره
+              </button>
+            </div>
+          )}
+          {!reviewsError && !selectedId && (
+            <p className="api-note">برای دیدن نظرات ابتدا یک تعمیرگاه ثبت یا انتخاب کنید.</p>
+          )}
+          {!reviewsError && selectedId && reviewsLoading && (
+            <p className="api-note" role="status">در حال دریافت نظرات…</p>
+          )}
+          {!reviewsError && selectedId && !reviewsLoading && shopReviews.length === 0 && (
+            <p className="api-note">هنوز نظری برای این تعمیرگاه ثبت نشده است.</p>
+          )}
+          {!reviewsError && shopReviews.length > 0 && (
+            <div className="appointment-list">
+              {shopReviews.map((review) => (
+                <article className="card manager-appointment-card" key={review.id}>
+                  <div className="appointment-card-head">
+                    <div>
+                      <h3>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</h3>
+                      <small>{formatDate(review.created_at.slice(0, 10))}</small>
+                    </div>
+                    <span className="status"><i className="dot" />امتیاز {review.rating.toLocaleString('fa-IR')} از ۵</span>
+                  </div>
+                  {review.comment && (
+                    <div className="appointment-notes"><p>{review.comment}</p></div>
                   )}
                 </article>
               ))}

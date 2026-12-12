@@ -102,6 +102,23 @@ export interface ManagerAppointment {
   cancel_reason: string | null
 }
 
+export interface Review {
+  id: number
+  appointment_id: number
+  reviewer_id: number
+  target_type: 'SHOP' | 'CUSTOMER'
+  rating: number
+  comment: string | null
+  is_hidden: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface WorkshopRating {
+  average_rating: number
+  review_count: number
+}
+
 export class ApiError extends Error {
   status: number
 
@@ -284,10 +301,20 @@ export const api = {
     request<AvailabilitySlot[]>(
       `/workshops/${id}/availability?from_date=${from_date}&to_date=${to_date}`,
     ),
-  workshopAppointments: (id: number) => {
-    const params = new URLSearchParams({ status: 'BOOKED', limit: '200' })
+  workshopAppointments: (id: number, status = 'BOOKED') => {
+    const params = new URLSearchParams({ status, limit: '200' })
     return request<ManagerAppointment[]>(`/workshops/${id}/appointments?${params}`, {
       authenticated: true,
     })
   },
+  workshopReviews: (id: number) =>
+    request<Review[]>(`/workshops/${id}/reviews`, { authenticated: true }),
+  workshopRating: (id: number) =>
+    request<WorkshopRating>(`/workshops/${id}/rating`, { authenticated: true }),
+  createReview: (appointment_id: number, rating: number, comment: string | null) =>
+    request<Review>('/reviews', {
+      method: 'POST',
+      body: { appointment_id, rating, comment },
+      authenticated: true,
+    }),
 }
