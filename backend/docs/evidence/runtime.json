@@ -1,0 +1,27 @@
+{
+  "/health": {
+    "status_code": 200,
+    "body": {
+      "status": "healthy"
+    }
+  },
+  "/health/db": {
+    "status_code": 200,
+    "body": {
+      "status": "healthy",
+      "database": "connected"
+    }
+  },
+  "migration": "0006_guard_capacity_reduction",
+  "capacity_guard_installed": true,
+  "over_capacity_slots": 0,
+  "postgres_version": "16.16",
+  "versions": {
+    "pytest": "9.2.0",
+    "fastapi": "0.165.2",
+    "sqlalchemy": "2.1.10",
+    "psycopg": "3.3.9",
+    "uvicorn": "0.55.0",
+    "alembic": "1.20.1"
+  }
+}
