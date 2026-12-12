@@ -79,3 +79,17 @@ def test_rate_limit_can_be_retried():
 
     assert error.value.code == "rate_limited"
     assert error.value.retryable is True
+
+def test_provider_error_code_is_preserved():
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            400,
+            json={"status": 106, "message": "Rejected"},
+        )
+    )
+    with httpx.Client(transport=transport) as client:
+        with pytest.raises(SMSSendError) as error:
+            send_sms("09121111111", "متن", client=client)
+
+    assert error.value.code == "http_400_provider_106"
+    assert error.value.retryable is False

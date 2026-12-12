@@ -65,7 +65,22 @@ def send_sms(
         raise SMSSendError("delivery_unknown")
 
     if response.status_code != 200:
-        raise SMSSendError(f"http_{response.status_code}")
+        code = f"http_{response.status_code}"
+
+        try:
+            error_payload = response.json()
+        except ValueError:
+            error_payload = None
+
+        if isinstance(error_payload, dict):
+            provider_status = error_payload.get("status")
+            if (
+                isinstance(provider_status, int)
+                and not isinstance(provider_status, bool)
+            ):
+                code += f"_provider_{provider_status}"
+
+        raise SMSSendError(code)
 
     try:
         payload = response.json()
