@@ -1,5 +1,5 @@
 ﻿from datetime import date, time, timedelta, datetime, timezone
-
+from zoneinfo import ZoneInfo
 import pytest
 
 from app.core.security import create_access_token
@@ -21,6 +21,7 @@ def booking_context(db_session, create_user):
     )
     from app.modules.workshops.models import (
         City,
+        Province,
         Workshop,
         TimeSlot,
         SlotStatus,
@@ -54,7 +55,11 @@ def booking_context(db_session, create_user):
     )
     db_session.add(vehicle)
 
-    city = City(name="Tehran")
+    province = Province(name="Booking Router Test Province")
+    db_session.add(province)
+    db_session.flush()
+
+    city = City(name="Tehran", province_id=province.id)
     db_session.add(city)
     db_session.flush()
 
@@ -348,6 +353,7 @@ def test_create_appointment_rejects_inactive_workshop(
 ):
     context = booking_context
     context["workshop"].is_active = False
+    context["workshop"].deactivated_at = datetime.now(ZoneInfo("UTC"))
     db_session.commit()
 
     response = client.post(

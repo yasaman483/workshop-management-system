@@ -227,16 +227,28 @@ def create_vehicle(db_session, create_user, create_vehicle_model):
 @pytest.fixture
 def create_history_workshop(db_session, create_user):
     from app.modules.auth.models import UserRole
-    from app.modules.workshops.models import City, Workshop
+    from app.modules.workshops.models import City, Province, Workshop
 
     def _create():
         manager = create_user(
             phone=f"0912{str(id(db_session))[-3:]}0001",
             role=UserRole.SHOP_MANAGER,
         )
-        city = City(name="History Test City")
-        db_session.add(city)
-        db_session.flush()
+        province = db_session.query(Province).first()
+        if province is None:
+            province = Province(name="History Test Province")
+            db_session.add(province)
+            db_session.flush()
+
+        city = (
+            db_session.query(City)
+            .filter_by(name="History Test City", province_id=province.id)
+            .first()
+        )
+        if city is None:
+            city = City(name="History Test City", province_id=province.id)
+            db_session.add(city)
+            db_session.flush()
 
         workshop = Workshop(
             manager_id=manager.id,

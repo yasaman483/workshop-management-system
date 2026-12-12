@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.modules.bookings.models import Appointment, AppointmentStatus
 from app.modules.vehicles.models import Vehicle
 from app.modules.workshops.models import Workshop, TimeSlot, SlotStatus
-
+from app.modules.notifications.events import add_appointment_notification
+from app.modules.notifications.models import NotificationType
 
 class VehicleNotFoundError(Exception):
     pass
@@ -119,6 +120,14 @@ def create_appointment(
 
     try:
         db.add(appointment)
+        db.flush()
+        add_appointment_notification(
+            db=db,
+            appointment=appointment,
+            workshop=workshop,
+            slot=slot,
+            notification_type=NotificationType.APPOINTMENT_BOOKED,
+        )
         db.commit()
         db.refresh(appointment)
     except DBAPIError as exc:
@@ -216,6 +225,13 @@ def cancel_appointment(
     appointment.status_changed_at = appointment.cancelled_at
 
     try:
+        add_appointment_notification(
+            db=db,
+            appointment=appointment,
+            workshop=workshop,
+            slot=slot,
+            notification_type=NotificationType.APPOINTMENT_CANCELLED,
+        )
         db.commit()
         db.refresh(appointment)
     except IntegrityError:
@@ -309,8 +325,17 @@ def reschedule_appointment(
         raise SlotFullError()
 
     appointment.slot_id = new_slot.id
+    appointment.reminder_sent_at = None
 
     try:
+        add_appointment_notification(
+            db=db,
+            appointment=appointment,
+            workshop=workshop,
+            slot=new_slot,
+            notification_type=NotificationType.APPOINTMENT_RESCHEDULED,
+            old_slot=old_slot,
+        )
         db.commit()
         db.refresh(appointment)
     except DBAPIError as exc:
