@@ -1,5 +1,5 @@
 ﻿from datetime import date, time, timedelta, datetime, timezone
-
+from zoneinfo import ZoneInfo
 import pytest
 
 from app.core.security import create_access_token
@@ -353,6 +353,7 @@ def test_create_appointment_rejects_inactive_workshop(
 ):
     context = booking_context
     context["workshop"].is_active = False
+    context["workshop"].deactivated_at = datetime.now(ZoneInfo("UTC"))
     db_session.commit()
 
     response = client.post(

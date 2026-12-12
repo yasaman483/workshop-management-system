@@ -225,6 +225,7 @@ def test_create_appointment_rejects_inactive_workshop(
 ):
     context = booking_context
     context["workshop"].is_active = False
+    context["workshop"].deactivated_at = datetime.now(ZoneInfo("UTC"))
     db_session.commit()
 
     with pytest.raises(service.WorkshopUnavailableError):
