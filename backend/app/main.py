@@ -13,11 +13,30 @@ from app.modules.reviews.router import router as reviews_router
 from app.modules.notifications.router import router as notifications_router
 from contextlib import asynccontextmanager
 from app.modules.auth.fixed_admin import ensure_fixed_admin
-
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from app.modules.notifications.sms_worker import process_sms_queue
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_fixed_admin(SessionLocal)
-    yield
+
+    scheduler = None
+    if settings.SMS_ENABLED:
+        scheduler = AsyncIOScheduler(timezone="UTC")
+        scheduler.add_job(
+            process_sms_queue,
+            trigger="interval",
+            seconds=settings.SMS_POLL_SECONDS,
+            id="process_sms_queue",
+            max_instances=1,
+            coalesce=True,
+        )
+        scheduler.start()
+
+    try:
+        yield
+    finally:
+        if scheduler is not None:
+            scheduler.shutdown(wait=False)
 
 app = FastAPI(
     title="Workshop Management API",

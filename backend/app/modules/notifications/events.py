@@ -4,7 +4,9 @@ from sqlalchemy.orm import Session
 from app.modules.bookings.models import Appointment
 from app.modules.notifications.models import Notification, NotificationType
 from app.modules.workshops.models import TimeSlot, Workshop
-
+from app.core.config import settings
+from app.modules.auth.models import User
+from app.modules.notifications.models import SMSLog
 
 def format_slot(slot: TimeSlot) -> str:
     date_text = jdatetime.date.fromgregorian(
@@ -69,4 +71,18 @@ def add_appointment_notification(
         body=body,
     )
     db.add(notification)
+
+    if settings.SMS_ENABLED:
+        db.flush()
+        customer = db.get(User, appointment.customer_id)
+
+        db.add(
+            SMSLog(
+                notification_id=notification.id,
+                user_id=appointment.customer_id,
+                phone=customer.phone,
+                message=body,
+            )
+        )
+
     return notification

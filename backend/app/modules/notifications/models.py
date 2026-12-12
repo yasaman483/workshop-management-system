@@ -11,6 +11,7 @@ from sqlalchemy import (
     Text,
     func,
     text,
+    SmallInteger,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -75,6 +76,78 @@ class Notification(Base):
         server_default=text("false"),
     )
     read_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime,
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime,
+        nullable=False,
+        server_default=func.now(),
+    )
+
+class SMSStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    SENT = "SENT"
+    FAILED = "FAILED"
+
+
+class SMSLog(Base):
+    __tablename__ = "sms_log"
+    __table_args__ = (
+        CheckConstraint(
+            "phone ~ '^09[0-9]{9}$'",
+            name="ck_sms_phone",
+        ).ddl_if(dialect="postgresql"),
+        CheckConstraint(
+            "(status = 'SENT') = (sent_at IS NOT NULL)",
+            name="ck_sms_sent",
+        ),
+        Index(
+            "idx_sms_queue",
+            "next_attempt_at",
+            postgresql_where=text("status = 'PENDING'"),
+            sqlite_where=text("status = 'PENDING'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
+
+    notification_id: Mapped[int | None] = mapped_column(
+        BigIntPK,
+        ForeignKey("notification.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        BigIntPK,
+        ForeignKey("user_account.id"),
+        nullable=True,
+    )
+    phone: Mapped[str] = mapped_column(String(11), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+
+    status: Mapped[SMSStatus] = mapped_column(
+        Enum(SMSStatus, name="sms_status"),
+        nullable=False,
+        default=SMSStatus.PENDING,
+        server_default=text("'PENDING'"),
+    )
+    attempt_count: Mapped[int] = mapped_column(
+        SmallInteger,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        UTCDateTime,
+        nullable=False,
+        server_default=func.now(),
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provider_message_id: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(
         UTCDateTime,
         nullable=True,
     )

@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
+from pydantic import Field, SecretStr
 
 class Settings(BaseSettings):
     SECRET_KEY: str = "dev-only-secret-change-me-in-production-0123456789"
@@ -15,6 +15,13 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str | None = None
     ADMIN_FIRST_NAME: str = "مدیر"
     ADMIN_LAST_NAME: str = "سامانه"
+    SMS_ENABLED: bool = False
+    SMSIR_API_KEY: SecretStr = SecretStr("")
+    SMSIR_LINE_NUMBER: str = ""
+
+    SMS_MAX_ATTEMPTS: int = Field(default=3, ge=1, le=10)
+    SMS_RETRY_DELAY_SECONDS: int = Field(default=60, ge=1)
+    SMS_POLL_SECONDS: int = Field(default=30, ge=1)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

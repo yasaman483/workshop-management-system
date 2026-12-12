@@ -10,3 +10,5 @@ bcrypt
 Pillow>=11.3
 python-multipart>=0.0.20
 jdatetime
+httpx
+APScheduler>=3.10,<4

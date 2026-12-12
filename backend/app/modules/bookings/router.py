@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from app.modules.notifications.sms_worker import process_sms_queue
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -63,6 +64,7 @@ def _handle_service_error(exc: Exception) -> HTTPException:
 )
 def create_appointment(
     payload: AppointmentCreate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(require_role(UserRole.CUSTOMER)),
     db: Session = Depends(get_db),
 ):
@@ -86,13 +88,15 @@ def create_appointment(
             or the vehicle already has an active appointment.
     """
     try:
-        return service.create_appointment(
+        appointment = service.create_appointment(
             db=db,
             customer_id=user.id,
             vehicle_id=payload.vehicle_id,
             slot_id=payload.slot_id,
             customer_note=payload.customer_note,
         )
+        background_tasks.add_task(process_sms_queue, appointment.id)
+        return appointment
     except (
         service.VehicleNotFoundError,
         service.SlotNotFoundError,
@@ -171,6 +175,7 @@ def get_appointment(
 def cancel_appointment(
     appointment_id: int,
     payload: AppointmentCancel,
+    background_tasks: BackgroundTasks,
     user: User = Depends(require_role(UserRole.CUSTOMER)),
     db: Session = Depends(get_db),
 ):
@@ -192,12 +197,14 @@ def cancel_appointment(
         HTTPException 409: The appointment cannot be cancelled.
     """
     try:
-        return service.cancel_appointment(
+        appointment = service.cancel_appointment(
             db=db,
             customer_id=user.id,
             appointment_id=appointment_id,
             cancel_reason=payload.cancel_reason,
         )
+        background_tasks.add_task(process_sms_queue, appointment.id)
+        return appointment
     except service.AppointmentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -215,6 +222,7 @@ def cancel_appointment(
 def reschedule_appointment(
     appointment_id: int,
     payload: AppointmentReschedule,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_role(UserRole.CUSTOMER)),
     db: Session = Depends(get_db),
 ):
@@ -236,12 +244,14 @@ def reschedule_appointment(
             is unavailable, or the slot is full.
     """
     try:
-        return service.reschedule_appointment(
+        appointment = service.reschedule_appointment(
             db=db,
             customer_id=current_user.id,
             appointment_id=appointment_id,
             new_slot_id=payload.new_slot_id,
         )
+        background_tasks.add_task(process_sms_queue, appointment.id)
+        return appointment
     except service.AppointmentNotFoundError:
         raise HTTPException(
             status_code=404,
