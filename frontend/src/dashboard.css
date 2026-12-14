@@ -171,3 +171,38 @@
   .stat { padding: 10px; }
   .stat-label { font-size: 9px; }
 }
+/* ---- notifications & reviews ---- */
+.notification-button { position: relative; }
+.notification-badge { position: absolute; top: -3px; right: -3px; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 9px; background: #c0392b; color: #fff; font-size: 9px; font-weight: 800; line-height: 1; }
+.notification-list { display: grid; gap: 10px; }
+.notification-item { border: 1px solid #e8eef5; border-radius: 10px; }
+.notification-item.is-read { opacity: .62; }
+.notification-main { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #fff; color: inherit; text-align: right; font: inherit; }
+.notification-main:hover { background: #f7fbff; }
+.notification-icon { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 11px; background: #eaf3ff; color: #23649a; }
+.notification-icon .icon { width: 18px; height: 18px; }
+.notification-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.notification-copy strong { font-size: 12px; }
+.notification-copy span { font-size: 11px; color: #67788d; line-height: 1.9; }
+.notification-copy small { font-size: 9px; color: #95a5b8; }
+.notification-dot { flex-shrink: 0; width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; background: #2e86de; }
+.notification-more { justify-self: center; }
+.rating-stars { display: inline-flex; flex-direction: row-reverse; gap: 2px; direction: ltr; }
+.rating-star { padding: 0 2px; border: 0; background: none; color: #d4dbe4; font-size: 24px; line-height: 1; cursor: pointer; }
+.rating-star.is-filled { color: #f2b31c; }
+.rating-star:disabled { cursor: default; }
+.rating-summary { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 12px; border: 1px solid #e8eef5; border-radius: 12px; }
+.rating-average { font-size: 26px; color: #13364f; }
+.rating-summary .rating-star { font-size: 15px; }
+.review-list { display: grid; gap: 10px; }
+.review-item { border: 1px solid #e8eef5; border-radius: 10px; padding: 12px; }
+.review-item header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.review-item header .rating-star { font-size: 15px; }
+.review-item header small { font-size: 9px; color: #95a5b8; }
+.review-item p { margin: 9px 0; font-size: 12px; color: #55677d; line-height: 2; }
+.review-report-open { font-size: 10px; color: #8a97a8; }
+.review-report-form { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 6px; }
+.review-report-form input { flex: 1 1 130px; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid #e2e9f1; border-radius: 7px; font-size: 11px; }
+.review-report-form button { min-height: 34px; padding: 5px 12px; font-size: 11px; border-radius: 7px; }
+.review-label { display: block; margin-bottom: 6px; font-size: 14px; }
+.muted { color: #8a97a8; font-size: 12px; }

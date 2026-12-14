@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy import text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
@@ -46,7 +47,7 @@ def _postgres_url() -> str:
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="session")
-def engine():
+def engine() -> Engine:
     eng = create_engine(_postgres_url(), pool_pre_ping=True)
     # Fail fast if the database is unreachable.
     with eng.connect() as conn:
@@ -56,7 +57,7 @@ def engine():
 
 
 @pytest.fixture
-def db(engine):
+def db(engine: Engine) -> Session:
     """Run each test inside a transaction and roll it back afterward."""
     connection = engine.connect()
     transaction = connection.begin()

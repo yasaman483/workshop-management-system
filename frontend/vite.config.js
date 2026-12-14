@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
   // Regex key: proxy the workshop API only, so a plain '/workshops' prefix does
   // not also swallow the standalone /workshops.html reference page.
   const proxy = {
-    ...Object.fromEntries(['/auth', '/appointments', '/media', '/vehicles', '/vehicle-brands', '/admin'].map(path => [path, { target, changeOrigin: true }])),
+    ...Object.fromEntries(['/auth', '/appointments', '/media', '/vehicles', '/vehicle-brands', '/admin', '/notifications', '/reviews'].map(path => [path, { target, changeOrigin: true }])),
     '^/workshops(?:/|\\?|$)': { target, changeOrigin: true },
   };
   return {

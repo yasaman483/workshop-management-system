@@ -62,6 +62,43 @@ function errorMessage(status, body, path = '') {
     if (status === 422) return 'مدل خودرو و بخش‌های پلاک را بررسی کنید؛ تعداد رقم‌ها باید ۲، ۳ و ۲ باشد.';
     return 'دریافت یا ذخیرهٔ اطلاعات خودرو انجام نشد. دوباره تلاش کنید.';
   }
+  if (path.startsWith('/notifications')) {
+    const detail = String(body?.detail || '');
+    if (status === 401) return 'برای مشاهدهٔ اعلان‌ها باید وارد حساب شوید.';
+    if (status === 403) return 'اعلان‌ها فقط برای حساب مشتری در دسترس است.';
+    if (status === 404) {
+      if (detail.includes('Notification not found')) return 'این اعلان پیدا نشد یا به حساب شما تعلق ندارد.';
+      return 'اعلان درخواستی پیدا نشد.';
+    }
+    if (status === 422) return 'درخواست اعلان‌ها معتبر نیست؛ صفحه را دوباره باز کنید.';
+    return 'دریافت اعلان‌ها انجام نشد. دوباره تلاش کنید.';
+  }
+  if (path.startsWith('/reviews') || path.endsWith('/rating') || path.includes('/reviews')) {
+    const detail = String(body?.detail || '');
+    if (status === 401) return 'برای ثبت یا مشاهدهٔ نظر باید وارد حساب شوید.';
+    if (status === 403) {
+      if (detail.includes('not allowed')) return 'فقط مشتریِ همان نوبت می‌تواند برای این تعمیرگاه نظر ثبت کند.';
+      return 'اجازهٔ ثبت یا گزارش این نظر را ندارید.';
+    }
+    if (status === 404) {
+      if (detail.includes('Review not found')) return 'این نظر پیدا نشد؛ ممکن است حذف شده باشد.';
+      return 'تعمیرگاه یا نظر درخواستی پیدا نشد.';
+    }
+    if (status === 409) {
+      if (detail.includes('not attended') || detail.includes('does not exist or is not attended')) return 'فقط برای نوبت‌های انجام‌شده می‌توانید نظر ثبت کنید.';
+      if (detail.includes('already reviewed')) return 'قبلاً برای این نوبت نظر ثبت کرده‌اید.';
+      if (detail.includes('already reported')) return 'قبلاً این نظر را گزارش کرده‌اید.';
+      return 'این عملیات با وضعیت فعلی نظر سازگار نیست.';
+    }
+    if (status === 422) {
+      const field = body?.detail?.[0]?.loc?.at(-1);
+      if (field === 'rating') return 'امتیاز باید عددی بین ۱ تا ۵ باشد.';
+      if (field === 'comment') return 'متن نظر بیش از حد مجاز طولانی است.';
+      if (field === 'reason') return 'دلیل گزارش را وارد کنید.';
+      return 'اطلاعات نظر معتبر نیست.';
+    }
+    return 'ثبت یا دریافت نظر انجام نشد. دوباره تلاش کنید.';
+  }
   const messages = {
     401: 'شماره تلفن یا رمز عبور نادرست است؛ دوباره وارد شوید.',
     403: 'حساب شما غیرفعال است یا اجازهٔ این عملیات را ندارید.',
@@ -165,6 +202,20 @@ export const api = {
   createAppointment: body => request('/appointments', { method: 'POST', body, authenticated: true }),
   cancelAppointment: (appointmentId, cancelReason = null) => request(`/appointments/${appointmentId}/cancel`, { method: 'POST', body: { cancel_reason: cancelReason }, authenticated: true }),
   rescheduleAppointment: (appointmentId, newSlotId) => request(`/appointments/${appointmentId}/reschedule`, { method: 'POST', body: { new_slot_id: newSlotId }, authenticated: true }),
+
+  createReview: body => request('/reviews', { method: 'POST', body, authenticated: true }),
+  workshopReviews: workshopId => request(`/workshops/${workshopId}/reviews`, { authenticated: true }),
+  workshopRating: workshopId => request(`/workshops/${workshopId}/rating`, { authenticated: true }),
+  reportReview: (reviewId, reason) => request(`/reviews/${reviewId}/reports`, { method: 'POST', body: { reason }, authenticated: true }),
+
+  notifications: (filters = {}) => {
+    const params = new URLSearchParams({ limit: String(filters.limit ?? 20) });
+    if (filters.beforeId) params.set('before_id', String(filters.beforeId));
+    return request(`/notifications?${params}`, { authenticated: true });
+  },
+  unreadNotificationCount: () => request('/notifications/unread-count', { authenticated: true }),
+  markNotificationRead: id => request(`/notifications/${id}/read`, { method: 'PATCH', authenticated: true }),
+
   register: data => request('/auth/register', { method: 'POST', body: data }),
   async login(phone, password) {
     const data = await request('/auth/login', { method: 'POST', body: { phone, password } });

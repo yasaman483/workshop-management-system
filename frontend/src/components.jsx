@@ -74,7 +74,7 @@ export function useStoredState(key, initial) {
   return [state, setState];
 }
 
-export function Dashboard({ role, active = 'home', onAction, children }) {
+export function Dashboard({ role, active = 'home', onAction, unreadCount = 0, children }) {
   const { user } = useSession();
   const admin = role === 'admin';
   const tabs = admin
@@ -87,7 +87,10 @@ export function Dashboard({ role, active = 'home', onAction, children }) {
       <a className="brand" href={`/${role}`} aria-label="مکامن، خانه"><Brand /></a>
       <div className="dashboard-heading"><strong>به مکامن خوش آمدید</strong></div>
       {!admin && <form className="header-search" onSubmit={event => { event.preventDefault(); onAction('search', new FormData(event.currentTarget).get('query')); }}><Icon name="search" /><input name="query" aria-label="جستجو" placeholder={role === 'customer' ? 'جستجوی تعمیرگاه یا خدمات...' : 'جستجو...'} /></form>}
-      <button className="icon-button" aria-label="اعلان‌ها" onClick={() => onAction('notifications')}><Icon name="bell" /></button>
+      <button className="icon-button notification-button" aria-label={unreadCount > 0 ? `اعلان‌ها (${unreadCount} خوانده‌نشده)` : 'اعلان‌ها'} onClick={() => onAction('notifications')}>
+        <Icon name="bell" />
+        {unreadCount > 0 && <span className="notification-badge">{unreadCount > 99 ? '۹۹+' : unreadCount.toLocaleString('fa-IR')}</span>}
+      </button>
       <button className="icon-button" aria-label={admin ? 'حساب مدیر' : 'پروفایل'} onClick={() => onAction('profile')}><Icon name={admin ? 'shield' : 'user'} /></button>
     </header>
     <div className="dashboard-content">{children}</div>
