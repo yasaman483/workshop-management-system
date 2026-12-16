@@ -4,7 +4,7 @@
 
 ## اجرا
 
-پس از بالا آمدن سرویس‌ها (مهاجرت‌های Alembic هنگام شروع بک‌اند اجرا می‌شوند):
+> Seed اکنون هنگام `docker compose up` به‌صورت خودکار (فقط روی دیتابیس خالی و خارج از production) اجرا می‌شود؛ جزئیات: `docs/automatic-initialization.md`. دستور زیر فقط برای اجرای دستی است:
 
 ```bash
 docker compose up --build -d
