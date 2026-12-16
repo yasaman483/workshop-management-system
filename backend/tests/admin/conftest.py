@@ -34,10 +34,15 @@ def auth_header():
 
 @pytest.fixture
 def create_city(db_session):
-    from app.modules.workshops.models import City
+    from uuid import uuid4
+
+    from app.modules.workshops.models import City, Province
 
     def _create(name="تهران"):
-        city = City(name=name)
+        province = Province(name=f"province-{uuid4().hex[:8]}")
+        db_session.add(province)
+        db_session.flush()
+        city = City(name=name, province_id=province.id)
         db_session.add(city)
         db_session.commit()
         db_session.refresh(city)

@@ -9,15 +9,17 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.modules.auth.dependencies import require_role
 from app.modules.auth.models import User, UserRole
-from datetime import date
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
-from . import service
+from . import service, suggestions
 from .models import City, Specialty, Workshop, WorkshopImage, WorkshopSpecialty, WorkshopWorkingDay
 from .photos import clean_photo
 from .schemas import CityOut, ImageInfo, SpecialtyOut, WorkshopCreate, WorkshopHolidayOut, \
       WorkshopOut, WorkshopPatch, WeeklyScheduleOut, WeeklyScheduleUpdate, \
       TimeSlotGenerationRequest, TimeSlotGenerationResult, WorkshopHolidayCreate, \
-      WorkingDayOut, PublicSlotAvailability, ManagerAppointmentOut, AppointmentState
+      WorkingDayOut, PublicSlotAvailability, ManagerAppointmentOut, AppointmentState, \
+      Origin, SuggestedSlot, WorkshopSuggestion, WorkshopSuggestionResponse
 from .storage import discard_photo, file_response, save_photo
 
 router = APIRouter(prefix='/workshops', tags=['workshops'])
@@ -131,6 +133,82 @@ def list_workshops(
     sort_col = {'id': Workshop.id, 'name': Workshop.name, 'city_id': Workshop.city_id}[sort_by]
     order_expr = sort_col.desc() if sort_order == 'desc' else sort_col.asc()
     return db.scalars(stmt.order_by(order_expr, Workshop.id.asc()).offset(offset).limit(limit)).all()
+
+
+@router.get('/suggestions', response_model=WorkshopSuggestionResponse)
+def suggest_workshops(
+    db: DB,
+    latitude: float | None = Query(None, ge=-90, le=90, allow_inf_nan=False),
+    longitude: float | None = Query(None, ge=-180, le=180, allow_inf_nan=False),
+    from_date: date | None = Query(None),
+    to_date: date | None = Query(None),
+    start_after: time | None = Query(None),
+    start_before: time | None = Query(None),
+    city_id: list[Annotated[int, Field(ge=1)]] | None = Query(None),
+    specialty_id: list[Annotated[int, Field(ge=1)]] | None = Query(None),
+    max_distance_km: float | None = Query(None, gt=0, le=20100, allow_inf_nan=False),
+    max_slots: int = Query(5, ge=1, le=50),
+    limit: int = Query(10, ge=1, le=50),
+):
+    """Suggest active workshops that can take a booking, nearest first (read-only).
+
+    Send both latitude and longitude to rank by straight-line distance; without
+    them workshops are ranked by earliest bookable slot and distance_km is null.
+    The window defaults to today (Tehran) through the next 6 days and may span
+    at most 31 days. Only open, not-yet-started slots inside working hours with
+    remaining capacity are returned.
+    """
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(422, 'Send both latitude and longitude, or neither')
+    if max_distance_km is not None and latitude is None:
+        raise HTTPException(422, 'max_distance_km requires latitude and longitude')
+    today = datetime.now(ZoneInfo('Asia/Tehran')).date()
+    start = from_date or today
+    end = to_date or start + timedelta(days=6)
+    if end < start:
+        raise HTTPException(422, 'to_date must be on or after from_date')
+    if (end - start).days > 30:
+        raise HTTPException(422, 'The requested date range cannot exceed 31 days')
+    if start_after and start_before and start_before < start_after:
+        raise HTTPException(422, 'start_before must be at or after start_after')
+
+    origin = (latitude, longitude) if latitude is not None else None
+    found = suggestions.suggest_workshops(
+        db,
+        origin=origin,
+        from_date=start,
+        to_date=end,
+        city_ids=city_id,
+        specialty_ids=specialty_id,
+        max_distance_km=max_distance_km,
+        start_after=start_after,
+        start_before=start_before,
+        limit=limit,
+    )
+    return WorkshopSuggestionResponse(
+        origin=Origin(latitude=latitude, longitude=longitude) if origin else None,
+        from_date=start,
+        to_date=end,
+        sorted_by='distance' if origin else 'earliest_availability',
+        results=[
+            WorkshopSuggestion(
+                workshop=WorkshopOut.model_validate(item.workshop),
+                distance_km=None if item.distance_km is None else round(item.distance_km, 2),
+                available_slot_count=len(item.slots),
+                available_slots=[
+                    SuggestedSlot(
+                        slot_id=slot.slot_id,
+                        slot_date=slot.slot_date,
+                        start_time=slot.start_time,
+                        end_time=slot.end_time,
+                        remaining_capacity=slot.remaining_capacity,
+                    )
+                    for slot in item.slots[:max_slots]
+                ],
+            )
+            for item in found
+        ],
+    )
 
 
 @router.get('/{workshop_id}', response_model=WorkshopOut)

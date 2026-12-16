@@ -313,3 +313,39 @@ class ManagerAppointmentOut(BaseModel):
     created_at: datetime
     cancelled_at: datetime | None
     cancel_reason: str | None
+
+
+class SuggestedSlot(BaseModel):
+    """A bookable slot offered in a workshop suggestion."""
+
+    slot_id: int
+    slot_date: date
+    start_time: time
+    end_time: time
+    remaining_capacity: int
+
+
+class Origin(BaseModel):
+    """The coordinates used to measure distances."""
+
+    latitude: float
+    longitude: float
+
+
+class WorkshopSuggestion(BaseModel):
+    """An eligible workshop with its distance and bookable slots."""
+
+    workshop: WorkshopOut
+    distance_km: float | None
+    available_slot_count: int
+    available_slots: list[SuggestedSlot]
+
+
+class WorkshopSuggestionResponse(BaseModel):
+    """Read-only list of suggested workshops."""
+
+    origin: Origin | None
+    from_date: date
+    to_date: date
+    sorted_by: Literal['distance', 'earliest_availability']
+    results: list[WorkshopSuggestion]

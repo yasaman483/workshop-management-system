@@ -1,41 +1,14 @@
-"""Workshop managers can list the appointments booked at their own workshops.
-
-The `appointment` table is created with plain SQL here because the ORM model
-for it lives in the bookings module (reservation branch). `IF NOT EXISTS` keeps
-this file working after that branch is merged.
-"""
-from datetime import date, time
+"""Workshop managers can list the appointments booked at their own workshops."""
+from datetime import date, datetime, time, timezone
 
 import pytest
-from sqlalchemy import text
-
 import app.modules.vehicles.models  # noqa: F401  (registers vehicle tables)
 from app.main import app
 from app.modules.auth.dependencies import get_current_user
+from app.modules.bookings.models import Appointment, AppointmentStatus
 from app.modules.auth.models import UserRole
 from app.modules.vehicles.models import Vehicle, VehicleBrand, VehicleModel, VehicleType
 from app.modules.workshops.models import City, Province, TimeSlot, Workshop
-
-CREATE_APPOINTMENT_TABLE = """
-CREATE TABLE IF NOT EXISTS appointment (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    customer_id INTEGER NOT NULL,
-    vehicle_id INTEGER NOT NULL,
-    shop_id INTEGER NOT NULL,
-    slot_id INTEGER NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'BOOKED',
-    customer_note TEXT,
-    shop_note TEXT,
-    status_changed_at TIMESTAMP,
-    cancelled_at TIMESTAMP,
-    cancelled_by INTEGER,
-    cancel_reason TEXT,
-    reminder_sent_at TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-)
-"""
-
 
 @pytest.fixture
 def world(db_session, create_user):
@@ -66,12 +39,6 @@ def world(db_session, create_user):
         return workshop
 
     mine, theirs = shop(manager, 'تعمیرگاه من'), shop(other_manager, 'تعمیرگاه دیگر')
-    vehicle = Vehicle(
-        owner_id=customer.id, model_id=model.id,
-        plate_left='12', plate_letter='ب', plate_serial='345', plate_region='67',
-    )
-    db_session.add(vehicle)
-
     def slot(workshop, day, start):
         row = TimeSlot(
             shop_id=workshop.id, slot_date=day, start_time=time(start),
@@ -87,16 +54,27 @@ def world(db_session, create_user):
         'theirs': slot(theirs, date(2026, 12, 20), 8),
     }
     db_session.commit()
-    db_session.execute(text(CREATE_APPOINTMENT_TABLE))
 
-    def book(workshop, slot_row, status='BOOKED', note=None):
-        db_session.execute(
-            text(
-                'INSERT INTO appointment (customer_id, vehicle_id, shop_id, slot_id, status, customer_note) '
-                'VALUES (:c, :v, :s, :t, :status, :note)'
-            ),
-            {'c': customer.id, 'v': vehicle.id, 's': workshop.id, 't': slot_row.id,
-             'status': status, 'note': note},
+    counter = {'n': 0}
+
+    def book(workshop, slot_row, status='BOOKED', note=None, serial=None):
+        # every booking gets its own vehicle: a vehicle may have only one active booking
+        counter['n'] += 1
+        vehicle = Vehicle(
+            owner_id=customer.id, model_id=model.id, plate_left='12',
+            plate_letter='ب', plate_serial=serial or f"{500 + counter['n']}", plate_region='67',
+        )
+        db_session.add(vehicle)
+        db_session.flush()
+        cancelled = status == 'CANCELLED'
+        db_session.add(
+            Appointment(
+                customer_id=customer.id, vehicle_id=vehicle.id, shop_id=workshop.id,
+                slot_id=slot_row.id, status=AppointmentStatus(status), customer_note=note,
+                cancelled_at=datetime.now(timezone.utc) if cancelled else None,
+                cancelled_by=customer.id if cancelled else None,
+                cancel_reason='test' if cancelled else None,
+            )
         )
         db_session.commit()
 
@@ -112,7 +90,7 @@ def as_user(user):
 
 def test_manager_sees_booked_appointments_with_customer_and_vehicle(client, world):
     world['book'](world['mine'], world['slots']['late'])
-    world['book'](world['mine'], world['slots']['early'], note='صدای ترمز')
+    world['book'](world['mine'], world['slots']['early'], note='صدای ترمز', serial='345')
     as_user(world['manager'])
 
     response = client.get(f"/workshops/{world['mine'].id}/appointments")
