@@ -21,6 +21,8 @@ function errorMessage(status, body, path = '') {
     if (detail.includes('Fixed administrator')) return 'شمارهٔ مدیر پیش‌فرض قابل تغییر نیست.';
     if (status === 401) return 'دوباره وارد حساب شوید.';
   }
+  if (path.endsWith('/customer-reviews')) return status === 404
+    ? 'نظرات مالک خودرو فقط برای نوبت فعال در دسترس است.' : 'دریافت نظرات مالک خودرو انجام نشد. دوباره تلاش کنید.';
   if (path.startsWith('/workshops') && !path.includes('/reviews') && !path.endsWith('/rating')) {
     if (detail === 'Capacity below booking count') return 'ظرفیت نمی‌تواند کمتر از تعداد رزروهای فعلی باشد.';
     if (detail === 'Holiday controls this slot') return 'این بازه به دلیل تعطیلی مسدود است.';
@@ -188,6 +190,7 @@ export const api = {
   datedSlots: (id, date) => request(`/workshops/${id}/slots?slot_date=${date}`, { authenticated: true }),
   editSlot: (id, slot, body) => request(`/workshops/${id}/slots/${slot}`, { method: 'PATCH', body, authenticated: true }),
   changeAppointment: (id, booking, body) => request(`/workshops/${id}/appointments/${booking}`, { method: 'PATCH', body, authenticated: true }),
+  customerReviews: id => request(`/appointments/${id}/customer-reviews`, { authenticated: true }),
   listVehicles: () => request('/vehicles', { authenticated: true }),
   createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
   updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),

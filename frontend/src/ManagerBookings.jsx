@@ -4,8 +4,27 @@ import { api as managerApi } from './api.ts';
 import { Modal } from './components.jsx';
 import { formatJalaliDate, isFutureSlot } from './dates.js';
 import { plateLabel } from './vehicles.js';
+import { RatingSummary, ReviewList } from './reviews.jsx';
 
 const statuses = { BOOKED: 'ثبت‌شده', ATTENDED: 'مراجعه کرده', CANCELLED: 'لغوشده', NO_SHOW: 'مراجعه نکرده' };
+
+function OwnerHistory({ id }) {
+  const [history, setHistory] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    api.customerReviews(id).then(data => { if (current) setHistory(data); })
+      .catch(failure => { if (current) setError(failure.message); });
+    return () => { current = false; };
+  }, [id]);
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!history) return <p role="status">در حال دریافت نظرات…</p>;
+  return <>
+    <h3>{history.first_name} {history.last_name}</h3>
+    {history.review_count > 0 && <RatingSummary rating={history} />}
+    <ReviewList reviews={history.reviews} />
+  </>;
+}
 
 function ChangeStatus({ shopId, item, onSaved }) {
   const [pending, setPending] = useState(false);
@@ -79,7 +98,9 @@ export default function ManagerBookings({ shopId }) {
         return <article className="card manager-appointment-card" key={item.id}>
           <div className="appointment-card-head">
             <div>
-              <h3>{name}</h3>
+              <h3>{item.status === 'BOOKED'
+                ? <button className="text-button owner-history" onClick={() => setDialog({ item, type: 'history' })}>{name} · نظرات مالک خودرو</button>
+                : name}</h3>
               <a dir="ltr" href={'tel:' + item.customer.phone}>{item.customer.phone}</a>
             </div>
             <span className={'status' + (['CANCELLED','NO_SHOW'].includes(item.status) ? ' inactive' : '')}>{statuses[item.status]}</span>
@@ -103,7 +124,8 @@ export default function ManagerBookings({ shopId }) {
         <button className="quiet" disabled={items.length <= 20} onClick={() => setOffset(offset + 20)}>بعدی</button>
       </div>}
       </div>}
-    {dialog && <Modal title="تغییر وضعیت نوبت" onClose={() => setDialog(null)}>
+    {dialog && <Modal title={{ history: 'نظرات مالک خودرو', status: 'تغییر وضعیت نوبت' }[dialog.type]} onClose={() => setDialog(null)}>
+      {dialog.type === 'history' && <OwnerHistory id={selected.id} />}
       {dialog.type === 'status' && <ChangeStatus shopId={shopId} item={selected}
         onSaved={message => { setNotice(message); setDialog(null); setAttempt(n => n + 1); }} />}
     </Modal>}

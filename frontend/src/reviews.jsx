@@ -56,11 +56,12 @@ export function ReviewList({ reviews, loading, error, onRetry, onReport, reporti
   </div>;
   if (!reviews.length) return <Empty icon="document">هنوز نظری ثبت نشده است.</Empty>;
   return <div className="review-list">
-    {reviews.map(review => <article key={review.id} className="review-item">
+    {reviews.map((review, index) => <article key={review.id ?? index} className="review-item">
       <header>
         <RatingStars value={review.rating} disabled label={`امتیاز ${faNumber(review.rating)} از ۵`} />
         <small>{formatReviewDate(review.created_at)}</small>
       </header>
+      {review.workshop_name && <strong>{review.workshop_name}</strong>}
       {review.comment && <p>{review.comment}</p>}
       {onReport && (reporting === review.id
         ? <form className="review-report-form" onSubmit={event => {
