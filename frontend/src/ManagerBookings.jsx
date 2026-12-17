@@ -4,7 +4,7 @@ import { api as managerApi } from './api.ts';
 import { Modal } from './components.jsx';
 import { formatJalaliDate, isFutureSlot } from './dates.js';
 import { plateLabel } from './vehicles.js';
-import { RatingSummary, ReviewList } from './reviews.jsx';
+import { RatingSummary, ReviewForm, ReviewList } from './reviews.jsx';
 
 const statuses = { BOOKED: 'ثبت‌شده', ATTENDED: 'مراجعه کرده', CANCELLED: 'لغوشده', NO_SHOW: 'مراجعه نکرده' };
 
@@ -117,6 +117,7 @@ export default function ManagerBookings({ shopId }) {
             {item.cancel_reason && item.cancel_reason !== item.shop_note && <p>دلیل لغو · {item.cancel_reason}</p>}
           </div>}
           {item.status === 'BOOKED' && <button className="secondary booking-action" onClick={() => setDialog({ item, type: 'status' })}>تغییر وضعیت</button>}
+          {item.status === 'ATTENDED' && <button className="secondary booking-action" onClick={() => setDialog({ item, type: 'review' })}>ثبت نظر برای مالک خودرو</button>}
         </article>;
       })}
       {(!!offset || items.length > 20) && <div className="card-actions">
@@ -124,10 +125,12 @@ export default function ManagerBookings({ shopId }) {
         <button className="quiet" disabled={items.length <= 20} onClick={() => setOffset(offset + 20)}>بعدی</button>
       </div>}
       </div>}
-    {dialog && <Modal title={{ history: 'نظرات مالک خودرو', status: 'تغییر وضعیت نوبت' }[dialog.type]} onClose={() => setDialog(null)}>
+    {dialog && <Modal title={{ history: 'نظرات مالک خودرو', status: 'تغییر وضعیت نوبت', review: 'ثبت نظر' }[dialog.type]} onClose={() => setDialog(null)}>
       {dialog.type === 'history' && <OwnerHistory id={selected.id} />}
       {dialog.type === 'status' && <ChangeStatus shopId={shopId} item={selected}
         onSaved={message => { setNotice(message); setDialog(null); setAttempt(n => n + 1); }} />}
+      {dialog.type === 'review' && <ReviewForm appointmentId={selected.id} customerName={selected.customer.first_name + ' ' + selected.customer.last_name}
+        onSubmit={async body => { await api.createReview({ ...body, target_type: 'CUSTOMER' }); setDialog(null); setNotice('نظر شما ثبت شد.'); }} />}
     </Modal>}
   </>;
 }

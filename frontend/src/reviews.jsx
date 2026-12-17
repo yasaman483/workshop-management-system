@@ -77,7 +77,7 @@ export function ReviewList({ reviews, loading, error, onRetry, onReport, reporti
   </div>;
 }
 
-export function ReviewForm({ appointmentId, shopName, onSubmit }) {
+export function ReviewForm({ appointmentId, shopName, onSubmit, customerName }) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [pending, setPending] = useState(false);
@@ -91,13 +91,14 @@ export function ReviewForm({ appointmentId, shopName, onSubmit }) {
       .catch(failure => setError(failure.message))
       .finally(() => setPending(false));
   }}>
+    {customerName && <p>نظر دربارهٔ {customerName}</p>}
     {shopName && <p className="muted">تجربهٔ خود از <strong>{shopName}</strong> را ثبت کنید.</p>}
     <div>
       <span className="review-label">امتیاز شما</span>
       <RatingStars value={rating} onChange={setRating} disabled={pending} />
     </div>
     <label>نظر شما (اختیاری)
-      <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={2000} rows={3} placeholder="چند جمله دربارهٔ کیفیت خدمت…" />
+      <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={2000} rows={3} placeholder={customerName ? "تجربهٔ خود از این مراجعه را بنویسید…" : "چند جمله دربارهٔ کیفیت خدمت…"} />
     </label>
     {error && <p className="error" role="alert">{error}</p>}
     <button type="submit" className="primary" disabled={pending || !rating}>{pending ? 'در حال ثبت…' : 'ثبت نظر'}</button>
