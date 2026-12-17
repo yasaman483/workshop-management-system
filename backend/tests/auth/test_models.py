@@ -13,7 +13,7 @@ def test_user_model_matches_team_table():
     assert table.name == "user_account"
     assert {c.name for c in table.columns} == {
         "id", "first_name", "last_name", "phone", "password_hash", "role",
-        "is_active", "failed_login_count", "locked_until", "last_login_at",
+        "is_active", "failed_login_count", "locked_until", "last_login_at", "version",
     }
 
 

@@ -249,10 +249,74 @@ def test_customer_can_list_workshop_reviews(
     assert data[0]["rating"] == 5
 
 
-def test_workshop_reviews_endpoint_requires_authentication(client):
-    response = client.get("/workshops/1/reviews")
+def test_customer_history_and_public_reviews(
+    client, create_user, create_vehicle, create_history_workshop,
+    create_history_slot, create_history_appointment, db_session
+):
+    from datetime import datetime, timezone
+    from app.modules.bookings.models import AppointmentStatus
 
-    assert response.status_code == 401
+    customer = create_user()
+    vehicle = create_vehicle(owner=customer)
+    current, previous = create_history_workshop(), create_history_workshop()
+    booking = create_history_appointment(
+        vehicle, current, create_history_slot(current), status=AppointmentStatus.BOOKED
+    )
+    url = f"/appointments/{booking.id}/customer-reviews"
+    headers = auth_headers(current.manager)
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=auth_headers(customer)).status_code == 403
+    admin = create_user(phone="09128880000", role=UserRole.ADMIN)
+    assert client.get(url, headers=auth_headers(admin)).status_code == 403
+    assert client.get(url, headers=auth_headers(previous.manager)).status_code == 404
+    assert client.get("/appointments/999999/customer-reviews", headers=headers).status_code == 404
+    empty = client.get(url, headers=headers).json()
+    assert empty["reviews"] == [] and empty["review_count"] == 0
+    assert empty["average_rating"] is None
+
+    for day, rating in enumerate([5, 4, 1], start=1):
+        past = create_history_appointment(
+            vehicle, previous, create_history_slot(previous, days_ahead=-day)
+        )
+        db_session.add(Review(
+            appointment_id=past.id, reviewer_id=previous.manager_id,
+            target_type="CUSTOMER", rating=rating, comment="private",
+            is_hidden=rating == 1,
+        ))
+        db_session.add(Review(
+            appointment_id=past.id, reviewer_id=customer.id,
+            target_type="SHOP", rating=3, comment="public", is_hidden=day != 1,
+        ))
+        db_session.commit()
+
+    other = create_vehicle(owner=create_user(phone="09128880001"), plate_left="34")
+    unrelated = create_history_appointment(other, previous, create_history_slot(previous, -5))
+    db_session.add(Review(appointment_id=unrelated.id, reviewer_id=previous.manager_id,
+                          target_type="CUSTOMER", rating=2, comment="unrelated"))
+    db_session.commit()
+    response = client.get(url, headers=headers)
+    assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
+    data = response.json()
+    assert data["customer_id"] == customer.id
+    assert data["review_count"] == len(data["reviews"]) == 2
+    assert data["average_rating"] == 4.5
+    assert all(r["workshop_name"] == previous.name and r["comment"] == "private"
+               for r in data["reviews"])
+
+    public = client.get(f"/workshops/{previous.id}/reviews").json()
+    assert len(public) == 1 and public[0]["comment"] == "public"
+    assert set(public[0]) == {"id", "rating", "comment", "created_at"}
+    assert client.get(f"/workshops/{previous.id}/rating").json() == {
+        "average_rating": 3.0, "review_count": 1,
+    }
+    for state in (AppointmentStatus.ATTENDED, AppointmentStatus.NO_SHOW,
+                  AppointmentStatus.CANCELLED):
+        booking.status = state
+        if state == AppointmentStatus.CANCELLED:
+            booking.cancelled_at = datetime.now(timezone.utc)
+        db_session.commit()
+        assert client.get(url, headers=headers).status_code == 404
 
 
 def test_customer_can_get_workshop_rating(

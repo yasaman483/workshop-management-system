@@ -37,6 +37,7 @@ def is_current_message(db, notification: Notification | None) -> bool:
     latest_event_id = db.scalar(
         select(func.max(Notification.id)).where(
             Notification.appointment_id == appointment.id,
+            Notification.user_id == notification.user_id,
             Notification.type.in_(EVENT_TYPES),
         )
     ) or 0
@@ -145,6 +146,7 @@ def process_one_sms(sms_id: int) -> None:
                     select(Notification.id)
                     .where(
                         Notification.appointment_id == Appointment.id,
+                        Notification.user_id == notification.user_id,
                         Notification.type.in_(EVENT_TYPES),
                         Notification.id > notification.id,
                     )

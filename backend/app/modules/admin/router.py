@@ -261,3 +261,67 @@ def delete_vehicle_model(model_id: int, db: Session = Depends(get_db)):
             detail="Model is used by one or more vehicles",
         ) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+from typing import Literal
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from app.modules.auth.schemas import Name
+from app.modules.reviews.models import Review, ReviewReport, ReportStatus
+from app.modules.workshops.models import Workshop
+
+
+@router.get("/workshops", response_model=list[AdminWorkshop])
+def workshops(db: Session = Depends(get_db), offset: int = Query(0, ge=0),
+              limit: int = Query(50, ge=1, le=200)):
+    return db.scalars(select(Workshop).order_by(Workshop.id).offset(offset).limit(limit)).all()
+
+
+class UserNames(BaseModel):
+    first_name: Name
+    last_name: Name
+
+
+@router.patch("/users/{user_id}", response_model=UserResponse)
+def edit_user(user_id: int, data: UserNames, db: Session = Depends(get_db)):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    if user.role == UserRole.ADMIN:
+        raise HTTPException(403, "Use administrator self-service")
+    user.first_name, user.last_name = data.first_name, data.last_name
+    db.commit()
+    return user
+
+
+@router.get("/review-reports")
+def reports(state: ReportStatus | None = None, offset: int = Query(0, ge=0),
+            limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+    query = select(ReviewReport, Review).join(Review)
+    if state:
+        query = query.where(ReviewReport.status == state)
+    return [{"report": report, "review": review} for report, review in
+            db.execute(query.order_by(ReviewReport.id.desc()).offset(offset).limit(limit))]
+
+
+class Decision(BaseModel):
+    status: Literal["UPHELD", "DISMISSED"]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@router.patch("/review-reports/{report_id}")
+def resolve(report_id: int, data: Decision, admin: User = Depends(require_admin),
+            db: Session = Depends(get_db)):
+    report = db.get(ReviewReport, report_id, with_for_update=True)
+    if not report:
+        raise HTTPException(404, "Report not found")
+    if report.status != ReportStatus.PENDING:
+        raise HTTPException(409, "Report already resolved")
+    report.status = ReportStatus(data.status)
+    report.resolution_note = data.note
+    report.resolved_at = auth_service.utcnow()
+    report.resolved_by = admin.id
+    if report.status == ReportStatus.UPHELD:
+        db.get(Review, report.review_id).is_hidden = True
+    db.commit()
+    db.refresh(report)
+    return report

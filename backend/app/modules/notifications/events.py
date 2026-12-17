@@ -71,6 +71,8 @@ def add_appointment_notification(
         body=body,
     )
     db.add(notification)
+    db.add(Notification(user_id=workshop.manager_id, appointment_id=appointment.id,
+                        type=notification_type, title=title, body=body))
 
     if settings.SMS_ENABLED:
         db.flush()
@@ -86,3 +88,13 @@ def add_appointment_notification(
         )
 
     return notification
+
+def system_message(db, user_id, title, body):
+    db.add(Notification(user_id=user_id, type=NotificationType.SYSTEM, title=title, body=body))
+
+
+def notify_admins(db, title, body):
+    from sqlalchemy import select
+    from app.modules.auth.models import UserRole
+    for uid in db.scalars(select(User.id).where(User.role == UserRole.ADMIN, User.is_active.is_(True))):
+        system_message(db, uid, title, body)

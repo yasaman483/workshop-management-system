@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.modules.auth.models import UserRole
+from app.modules.auth.models import User, UserRole
 from app.modules.bookings.models import Appointment, AppointmentStatus
 from app.modules.reviews.models import Review, ReviewReport, ReviewTarget
 from app.modules.workshops.models import Workshop
@@ -29,6 +29,7 @@ def create_review(
     appointment_id: int,
     rating: int,
     comment: str | None,
+    target: str | None = None,
 ) -> Review:
     appointment = db.scalar(
         select(Appointment).where(Appointment.id == appointment_id)
@@ -51,6 +52,8 @@ def create_review(
     else:
         raise ReviewNotAllowedError('You are not allowed to review this appointment.')
 
+    if target and target != target_type.value:
+        raise ReviewNotAllowedError("Invalid review subject")
     existing_review = db.scalar(
         select(Review.id).where(
             Review.appointment_id == appointment_id,
@@ -125,6 +128,8 @@ def create_review_report(
 
     try:
         db.add(report)
+        from app.modules.notifications.events import notify_admins
+        notify_admins(db, "گزارش نظر", f"گزارش جدید درباره نظر شماره {review_id}")
         db.commit()
         db.refresh(report)
     except IntegrityError as exc:
@@ -180,3 +185,65 @@ def get_workshop_rating(db: Session, workshop_id: int) -> WorkshopRating:
         average_rating=float(result[0]),
         review_count=result[1],
     )
+
+
+def get_customer_review_history(
+    db: Session, appointment_id: int, manager_id: int
+) -> dict | None:
+    """Check access and read visible history in the same database snapshot."""
+    allowed = (
+        select(User.id.label("customer_id"), User.first_name, User.last_name)
+        .select_from(Appointment)
+        .join(Workshop, Workshop.id == Appointment.shop_id)
+        .join(User, User.id == Appointment.customer_id)
+        .where(
+            Appointment.id == appointment_id,
+            Appointment.status == AppointmentStatus.BOOKED,
+            Workshop.manager_id == manager_id,
+            Workshop.is_active.is_(True),
+        )
+        .subquery()
+    )
+    history = (
+        select(
+            Appointment.customer_id,
+            Review.id,
+            Workshop.name.label("workshop_name"),
+            Review.rating,
+            Review.comment,
+            Review.created_at,
+        )
+        .select_from(Review)
+        .join(Appointment, Appointment.id == Review.appointment_id)
+        .join(Workshop, Workshop.id == Appointment.shop_id)
+        .where(
+            Review.target_type == ReviewTarget.CUSTOMER,
+            Review.is_hidden.is_(False),
+            Appointment.status == AppointmentStatus.ATTENDED,
+        )
+        .subquery()
+    )
+    # An authorized customer with no history still gets a summary.
+    rows = db.execute(
+        select(allowed, history.c.id, history.c.workshop_name, history.c.rating,
+               history.c.comment, history.c.created_at)
+        .outerjoin(history, history.c.customer_id == allowed.c.customer_id)
+        .order_by(history.c.created_at.desc(), history.c.id.desc())
+    ).all()
+    if not rows:
+        return None
+
+    reviews = [
+        dict(workshop_name=row.workshop_name, rating=row.rating,
+             comment=row.comment, created_at=row.created_at)
+        for row in rows if row.id is not None
+    ]
+    count = len(reviews)
+    return {
+        "customer_id": rows[0].customer_id,
+        "first_name": rows[0].first_name,
+        "last_name": rows[0].last_name,
+        "average_rating": round(sum(r["rating"] for r in reviews) / count, 2) if count else None,
+        "review_count": count,
+        "reviews": reviews,
+    }

@@ -73,7 +73,7 @@ def create_admin(db: Session, data: UserBase) -> User:
 # ---------- login ----------
 
 def _issue_tokens(db: Session, user: User) -> TokenPair:
-    access = create_access_token(user.id, user.role.value)
+    access = create_access_token(user.id, user.role.value, version=user.version)
     refresh, jti = create_refresh_token(user.id)
     db.add(
         RefreshToken(
@@ -87,7 +87,7 @@ def _issue_tokens(db: Session, user: User) -> TokenPair:
 
 
 def login(db: Session, phone: str, password: str) -> TokenPair:
-    user = db.scalar(select(User).where(User.phone == phone))
+    user = db.scalar(select(User).where(User.phone == phone).with_for_update())
     if user is None:
         verify_password(password, _DUMMY_HASH)
         raise InvalidCredentialsError()
@@ -132,6 +132,12 @@ def refresh(db: Session, refresh_token: str) -> TokenPair:
     except TokenError:
         raise InvalidRefreshTokenError() from None
 
+    # Match the user -> refresh row lock order used when changing credentials.
+    try:
+        uid = int(payload["sub"])
+    except (ValueError, KeyError, TypeError):
+        raise InvalidRefreshTokenError() from None
+    user = db.get(User, uid, with_for_update=True)
     # Row-level locking; prevents two simultaneous refreshes using the same token (on PostgreSQL)
     row = db.scalar(
         select(RefreshToken).where(RefreshToken.jti == payload["jti"]).with_for_update()
@@ -143,8 +149,7 @@ def refresh(db: Session, refresh_token: str) -> TokenPair:
         _revoke_all_sessions(db, row.user_id)
         raise RefreshTokenReuseError()
 
-    user = db.get(User, row.user_id)
-    if user is None:
+    if user is None or row.user_id != uid:
         raise InvalidRefreshTokenError()
     if not user.is_active:
         raise AccountDisabledError()

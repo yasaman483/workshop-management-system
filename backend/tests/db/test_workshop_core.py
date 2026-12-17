@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 # Happy path
 # ---------------------------------------------------------------------------
 
-def test_workshop_stores_all_profile_fields(db: Session, shop: int) -> None:
+def test_workshop_stores_all_profile_fields(db: Session, shop: int, unique_name) -> None:
     row = db.execute(
         text(
             """
@@ -43,7 +43,7 @@ def test_workshop_stores_all_profile_fields(db: Session, shop: int) -> None:
     assert row["is_active"] is True
     assert row["deactivated_at"] is None
     assert row["city_name"] == "تهران"
-    assert row["province_name"] == "تهران"
+    assert row["province_name"] == unique_name("تهران")
     assert row["first_name"] == "Ali"
     assert row["last_name"] == "Manager"
     assert row["role"] == "SHOP_MANAGER"
@@ -444,7 +444,8 @@ def test_workshop_name_supports_partial_search(
     make_workshop(manager_id=make_user(), city_id=city_id, name="تعمیرگاه برق خودرو")
 
     rows = db.execute(
-        text("SELECT name FROM workshop WHERE name ILIKE '%مکانیکی%'")
+        text("SELECT name FROM workshop WHERE city_id = :city_id AND name ILIKE '%مکانیکی%'"),
+        {"city_id": city_id},
     ).scalars().all()
 
     assert rows == ["تعمیرگاه مکانیکی البرز"]

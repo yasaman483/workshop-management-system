@@ -42,9 +42,9 @@ def _encode(claims: dict, token_type: str, lifetime: timedelta, jti: str | None 
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def create_access_token(user_id: int, role: str, expires_delta: timedelta | None = None) -> str:
+def create_access_token(user_id: int, role: str, expires_delta: timedelta | None = None, *, version: int = 0) -> str:
     lifetime = expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    return _encode({"sub": str(user_id), "role": role}, "access", lifetime)
+    return _encode({"sub": str(user_id), "role": role, "ver": version}, "access", lifetime)
 
 
 def create_refresh_token(user_id: int, expires_delta: timedelta | None = None) -> tuple[str, str]:

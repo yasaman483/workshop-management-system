@@ -66,26 +66,28 @@ app.include_router(auth_router)
 app.include_router(bookings_router)
 app.include_router(vehicles_router)
 app.include_router(workshop_router)
+from app.modules.workshops.operations import router as operations_router
+app.include_router(operations_router)
 app.include_router(admin_router)
 app.include_router(reviews_router)
 app.include_router(notifications_router)
 
 
-@app.get("/")
+@app.get("/", tags=["System"])
 def root():
     return {
         "message": "Workshop Management API is running"
     }
 
 
-@app.get("/health")
+@app.get("/health", tags=["System"])
 def health_check():
     return {
         "status": "healthy"
     }
 
 
-@app.get("/health/db")
+@app.get("/health/db", tags=["System"])
 def database_health_check():
     try:
         with engine.connect() as connection:

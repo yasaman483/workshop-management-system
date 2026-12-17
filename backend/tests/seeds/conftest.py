@@ -28,6 +28,8 @@ def pg_session():
                 SCHEMA.read_text(encoding="utf-8"),
                 execution_options={"no_parameters": True},
             )
+            from tests.feature_schema import apply_features
+            apply_features(conn)
         session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
         try:
             yield session

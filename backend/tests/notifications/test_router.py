@@ -121,7 +121,7 @@ def test_authentication_is_required(client, method, path):
 
 
 @pytest.mark.parametrize("role", [UserRole.SHOP_MANAGER, UserRole.ADMIN])
-def test_other_roles_are_rejected(client, create_user, role):
+def test_other_roles_have_private_inboxes(client, create_user, role):
     user = create_user(phone="09121110003", role=role)
     token = create_access_token(user.id, role.value)
     headers = {"Authorization": f"Bearer {token}"}
@@ -131,7 +131,7 @@ def test_other_roles_are_rejected(client, create_user, role):
         ("GET", "/notifications/unread-count"),
         ("PATCH", "/notifications/1/read"),
     ]:
-        assert client.request(method, path, headers=headers).status_code == 403
+        assert client.request(method, path, headers=headers).status_code == (404 if method == "PATCH" else 200)
 
 
 @pytest.mark.parametrize(

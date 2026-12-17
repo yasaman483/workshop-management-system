@@ -97,3 +97,22 @@ def logout(
 @router.get("/me", response_model=UserResponse)
 def me(user: User = Depends(get_current_user)):
     return user
+
+from . import account
+
+router.include_router(account.router)
+
+
+@router.post("/recovery/complete", response_model=TokenResponse)
+def complete(data: account.Reset, response: Response, db: Session = Depends(get_db)):
+    user, _ = account.challenge(db, data.phone, data.reset_token, True)
+    if service.verify_password(data.new_password, user.password_hash):
+        raise HTTPException(422, "Choose a different password")
+    account.invalidate(db, user)
+    user.password_hash = service.hash_password(data.new_password)
+    user.failed_login_count = 0
+    user.locked_until = None
+    user.last_login_at = service.utcnow()
+    pair = service._issue_tokens(db, user)
+    _set_refresh_cookie(response, pair.refresh_token)
+    return TokenResponse(access_token=pair.access_token)

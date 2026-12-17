@@ -1,3 +1,4 @@
+from app.modules.notifications.events import system_message
 from sqlalchemy import update, func, select
 from sqlalchemy.orm import Session
 
@@ -76,6 +77,7 @@ def deactivate_workshop(db: Session, *, workshop_id: int, reason: str) -> Worksh
         shop.is_active = False
         shop.deactivated_at = utcnow()
         shop.deactivation_reason = reason
+        system_message(db, shop.manager_id, "غیرفعال شدن تعمیرگاه", f"{shop.name} — {reason}")
         db.commit()
         db.refresh(shop)
     return shop
@@ -87,6 +89,7 @@ def activate_workshop(db: Session, *, workshop_id: int) -> Workshop:
         shop.is_active = True
         shop.deactivated_at = None
         shop.deactivation_reason = None
+        system_message(db, shop.manager_id, "فعال شدن تعمیرگاه", shop.name)
         db.commit()
         db.refresh(shop)
     return shop

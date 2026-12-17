@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from datetime import date, datetime, time, timedelta
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import computed_field, AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
 
 def text(limit: int):
@@ -143,11 +143,11 @@ class SlotTemplateInput(BaseModel):
     @model_validator(mode='after')
     
     def validate_duration(self):
-        """Reject slots that are not exactly four hours long."""
+        """Only the closing slot can be shorter, checked by WorkingDayInput."""
         start = datetime.combine(date.min, self.start_time)
         end = datetime.combine(date.min, self.end_time)
-        if end - start != timedelta(hours=4):
-            raise ValueError('Each slot must be exactly four hours')
+        if not start < end <= start + timedelta(hours=4):
+            raise ValueError('Each slot must be positive and at most four hours')
         return self
 
 
@@ -170,6 +170,9 @@ class WorkingDayInput(BaseModel):
         ordered_slots = sorted(self.slots, key=lambda slot: slot.start_time)
 
         for slot in ordered_slots:
+            duration = datetime.combine(date.min, slot.end_time) - datetime.combine(date.min, slot.start_time)
+            if duration < timedelta(hours=4) and slot.end_time != self.close_time:
+                raise ValueError('Only the closing slot may be shorter than four hours')
             if slot.start_time < self.open_time or slot.end_time > self.close_time:
                 raise ValueError('Each slot must be within working hours')
 
@@ -217,6 +220,17 @@ class WorkingDayOut(BaseModel):
     open_time: time
     close_time: time
     slots: list[SlotTemplateOut] = Field(validation_alias='slot_templates')
+
+
+    @computed_field
+    @property
+    def closing_remainder(self) -> dict[str, time] | None:
+        """Show unassigned time without opening capacity the manager did not request."""
+        start = max((s.end_time for s in self.slots if s.is_active), default=self.open_time)
+        gap = datetime.combine(date.min, self.close_time) - datetime.combine(date.min, start)
+        if timedelta(0) < gap < timedelta(hours=4):
+            return {"start_time": start, "end_time": self.close_time}
+        return None
 
 
 class WeeklyScheduleOut(BaseModel):

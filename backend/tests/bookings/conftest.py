@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 
 @pytest.fixture
-def db_session():
+def db_session(request):
     import os
     import uuid
     from sqlalchemy import text
@@ -97,6 +97,10 @@ def db_session():
                 schema_path.read_text(encoding="utf-8"),
                 execution_options={"no_parameters": True},
             )
+
+            from tests.feature_schema import apply_features
+            if "postgres_http" not in request.fixturenames:
+                apply_features(connection)
 
         TestingSession = sessionmaker(
             bind=test_engine, autoflush=False, expire_on_commit=False

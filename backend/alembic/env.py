@@ -2,7 +2,7 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, pool, text
 
 from app.db.base import Base
 import app.modules.auth.models  # noqa: F401  (ثبت مدل‌ها روی Base)
@@ -50,6 +50,17 @@ def run_migrations_online() -> None:
             include_object=include_object,
         )
         with context.begin_transaction():
+            # A previously deployed revision was folded into the current head.
+            # Normalize only an upgrade to this head, in the same transaction
+            # as the migration. Reading history/current must never change data.
+            migration = context.get_context()
+            if (migration.get_current_heads() == ("0007_workshop_features",)
+                    and context.get_revision_argument() == "0008_workshop_only"):
+                connection.execute(text(
+                    "UPDATE alembic_version SET version_num = :parent "
+                    "WHERE version_num = :retired"
+                ), {"parent": "0006_guard_capacity_reduction",
+                    "retired": "0007_workshop_features"})
             context.run_migrations()
 
 

@@ -80,6 +80,9 @@ def create_workshop(payload: WorkshopCreate, manager: Manager, db: DB):
     if payload.specialty_ids:
         _assign_specialties(db, shop, payload.specialty_ids)
     db.add(shop)
+    from app.modules.notifications.events import notify_admins
+    db.flush()
+    notify_admins(db, "ثبت تعمیرگاه", f"{shop.name} ({shop.id})")
     db.commit()
     return shop
 
@@ -111,7 +114,7 @@ def list_workshops(
     q: str | None = Query(None, min_length=1, max_length=150),
     city_id: list[Annotated[int, Field(ge=1)]] | None = Query(None),
     specialty_id: list[Annotated[int, Field(ge=1)]] | None = Query(None),
-    sort_by: Literal['id', 'name', 'city_id'] = Query('id'),
+    sort_by: Literal['id', 'name', 'city_id', 'city', 'specialty'] = Query('id'),
     sort_order: Literal['asc', 'desc'] = Query('asc'),
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
@@ -119,7 +122,11 @@ def list_workshops(
     """List active workshops with optional name search, multi-city/specialty filters, sorting, and pagination."""
     stmt = _workshop_query().where(Workshop.is_active.is_(True))
     if q is not None:
-        stmt = stmt.where(Workshop.name.ilike(f'%{q.strip()}%'))
+        pattern = f'%{q.strip()}%'
+        stmt = stmt.where(Workshop.name.ilike(pattern) |
+            Workshop.city.has(City.name.ilike(pattern)) |
+            Workshop.id.in_(select(WorkshopSpecialty.shop_id).join(Specialty)
+                .where(Specialty.name.ilike(pattern), Specialty.is_active.is_(True))))
     if city_id:
         stmt = stmt.where(Workshop.city_id.in_(city_id))
     if specialty_id:
@@ -130,7 +137,11 @@ def list_workshops(
                 )
             )
         )
-    sort_col = {'id': Workshop.id, 'name': Workshop.name, 'city_id': Workshop.city_id}[sort_by]
+    city = select(City.name).where(City.id == Workshop.city_id).scalar_subquery()
+    specialty = select(func.min(Specialty.name)).select_from(WorkshopSpecialty).join(Specialty).where(
+        WorkshopSpecialty.shop_id == Workshop.id, Specialty.is_active.is_(True)).scalar_subquery()
+    sort_col = {'id': Workshop.id, 'name': Workshop.name, 'city_id': Workshop.city_id,
+                'city': city, 'specialty': specialty}[sort_by]
     order_expr = sort_col.desc() if sort_order == 'desc' else sort_col.asc()
     return db.scalars(stmt.order_by(order_expr, Workshop.id.asc()).offset(offset).limit(limit)).all()
 

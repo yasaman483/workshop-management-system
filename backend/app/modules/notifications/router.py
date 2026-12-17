@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.modules.auth.dependencies import require_role
-from app.modules.auth.models import User, UserRole
+from app.modules.auth.dependencies import get_current_user
+from app.modules.auth.models import User
 from app.modules.notifications import service
 from app.modules.notifications.schemas import (
     NotificationListResponse,
@@ -22,7 +22,7 @@ def get_notifications(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     before_id: Annotated[int | None, Query(gt=0)] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(UserRole.CUSTOMER)),
+    current_user: User = Depends(get_current_user),
 ):
     items, next_before_id = service.list_notifications(
         db=db,
@@ -39,7 +39,7 @@ def get_notifications(
 @router.get("/unread-count", response_model=UnreadCountResponse)
 def get_unread_count(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(UserRole.CUSTOMER)),
+    current_user: User = Depends(get_current_user),
 ):
     return {
         "unread_count": service.count_unread_notifications(
@@ -56,7 +56,7 @@ def get_unread_count(
 def read_notification(
     notification_id: Annotated[int, Path(gt=0)],
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(UserRole.CUSTOMER)),
+    current_user: User = Depends(get_current_user),
 ):
     try:
         return service.mark_notification_read(

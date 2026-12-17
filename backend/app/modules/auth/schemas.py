@@ -1,7 +1,7 @@
 import re
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.modules.auth.models import UserRole
 
@@ -9,7 +9,16 @@ from app.modules.auth.models import UserRole
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _PHONE_RE = re.compile(r"^09[0-9]{9}$")
 
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+def validate_name(value: str) -> str:
+    if not any(c.isalpha() for c in value) or any(
+        not c.isalpha() and c not in " -'’‌" and not ("ً" <= c <= "ْ") for c in value
+    ):
+        raise ValueError("Invalid name")
+    return value
+
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60),
+                 AfterValidator(validate_name)]
 
 
 def _normalize_phone(value):

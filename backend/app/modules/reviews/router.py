@@ -1,12 +1,14 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 from sqlalchemy.orm import Session
 
 from app.modules.auth.dependencies import get_current_user, require_role
 from app.db.session import get_db
 from app.modules.auth.models import User, UserRole
 from app.modules.reviews.schemas import (
+    CustomerReviewHistory,
+    PublicWorkshopReview,
     ReviewCreate,
     ReviewResponse,
     ReviewReportCreate,
@@ -22,6 +24,7 @@ from app.modules.reviews.service import (
     create_review,
     create_review_report,
     list_workshop_reviews,
+    get_customer_review_history,
     get_workshop_rating,
 )
 
@@ -49,6 +52,7 @@ def create_review_endpoint(
             appointment_id=payload.appointment_id,
             rating=payload.rating,
             comment=payload.comment,
+            target=payload.target_type,
         )
     except AppointmentNotReviewableError as error:
         raise HTTPException(
@@ -68,13 +72,31 @@ def create_review_endpoint(
 
 
 @router.get(
+    "/appointments/{appointment_id}/customer-reviews",
+    response_model=CustomerReviewHistory,
+    responses={404: {"description": "No accessible active appointment"}},
+)
+def customer_review_history(
+    appointment_id: Annotated[int, Path(gt=0)],
+    response: Response,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_role(UserRole.SHOP_MANAGER)),
+):
+    """Show visible customer reviews to the manager of the booked workshop."""
+    history = get_customer_review_history(db, appointment_id, manager.id)
+    if history is None:
+        raise HTTPException(status_code=404, detail="Active appointment not found")
+    response.headers["Cache-Control"] = "private, no-store"
+    return history
+
+
+@router.get(
     "/workshops/{workshop_id}/reviews",
-    response_model=list[ReviewResponse],
+    response_model=list[PublicWorkshopReview],
 )
 def get_workshop_reviews_endpoint(
     workshop_id: Annotated[int, Path(gt=0)],
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
     return list_workshop_reviews(
         db=db,
@@ -89,7 +111,6 @@ def get_workshop_reviews_endpoint(
 def get_workshop_rating_endpoint(
     workshop_id: Annotated[int, Path(gt=0)],
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
     rating = get_workshop_rating(
         db=db,
@@ -130,3 +151,20 @@ def create_review_report_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
         ) from error
+
+@router.get("/reviews/received", response_model=list[ReviewResponse])
+def received_reviews(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from sqlalchemy import select
+    from app.modules.bookings.models import Appointment
+    from app.modules.reviews.models import Review, ReviewTarget
+    from app.modules.workshops.models import Workshop
+
+    query = select(Review).join(Appointment).where(Review.is_hidden.is_(False))
+    if user.role == UserRole.CUSTOMER:
+        query = query.where(Appointment.customer_id == user.id, Review.target_type == ReviewTarget.CUSTOMER)
+    elif user.role == UserRole.SHOP_MANAGER:
+        query = query.join(Workshop, Appointment.shop_id == Workshop.id).where(
+            ((Workshop.manager_id == user.id) & (Review.target_type == ReviewTarget.SHOP)))
+    else:
+        return []
+    return db.scalars(query.order_by(Review.id.desc())).all()

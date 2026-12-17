@@ -251,7 +251,7 @@ class TimeSlot(Base):
             name='uq_slot_shop_start',
         ),
         CheckConstraint(
-            "end_time - start_time = INTERVAL '4 hours'",
+            "end_time > start_time AND end_time - start_time <= INTERVAL '4 hours'",
             name='ck_slot_4h',
         ),
         CheckConstraint('capacity > 0', name='ck_slot_capacity'),

@@ -63,7 +63,7 @@ def test_booking_lifecycle_creates_customer_notifications(
     assert response.status_code == 201
     appointment_id = response.json()["id"]
 
-    rows = notifications(db_session)
+    rows = [n for n in notifications(db_session) if n.user_id == context["customer"].id]
     assert len(rows) == 1
     assert rows[0].type == NotificationType.APPOINTMENT_BOOKED
     assert rows[0].user_id == context["customer"].id
@@ -80,7 +80,7 @@ def test_booking_lifecycle_creates_customer_notifications(
     )
     assert response.status_code == 200
 
-    rows = notifications(db_session)
+    rows = [n for n in notifications(db_session) if n.user_id == context["customer"].id]
     assert len(rows) == 2
     assert rows[1].type == NotificationType.APPOINTMENT_RESCHEDULED
     assert format_slot(context["slot"]) in rows[1].body
@@ -93,7 +93,7 @@ def test_booking_lifecycle_creates_customer_notifications(
     )
     assert response.status_code == 200
 
-    rows = notifications(db_session)
+    rows = [n for n in notifications(db_session) if n.user_id == context["customer"].id]
     assert len(rows) == 3
     assert rows[2].type == NotificationType.APPOINTMENT_CANCELLED
     assert format_slot(new_slot) in rows[2].body
@@ -122,7 +122,7 @@ def test_booking_lifecycle_creates_customer_notifications(
         json={},
     )
     assert response.status_code == 409
-    assert len(notifications(db_session)) == 3
+    assert len(notifications(db_session)) == 6
 
 
 def test_same_slot_does_not_create_another_notification(
@@ -138,7 +138,7 @@ def test_same_slot_does_not_create_another_notification(
         new_slot_id=context["slot"].id,
     )
 
-    assert len(notifications(db_session)) == 1
+    assert len(notifications(db_session)) == 2
 
 
 @pytest.mark.parametrize("operation", ["create", "cancel", "reschedule"])
@@ -176,7 +176,7 @@ def test_rejected_operation_does_not_add_notification(
                 blocked_slot.id,
             )
 
-    assert len(notifications(db_session)) == 1
+    assert len(notifications(db_session)) == 2
     db_session.refresh(appointment)
     assert appointment.status == AppointmentStatus.BOOKED
     assert appointment.slot_id == context["slot"].id
@@ -234,4 +234,4 @@ def test_notification_failure_rolls_back_booking_change(
         assert appointment.status == AppointmentStatus.BOOKED
         assert appointment.slot_id == original_slot_id
         assert appointment.cancelled_at is None
-        assert len(notifications(db_session)) == 1
+        assert len(notifications(db_session)) == 2
