@@ -172,6 +172,7 @@ export const api = {
     accessToken = data.access_token;
     return api.me();
   },
+  adminEditUser: (id, body) => request(`/admin/users/${id}`, { method: 'PATCH', body, authenticated: true }),
   listVehicles: () => request('/vehicles', { authenticated: true }),
   createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
   updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),

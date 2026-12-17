@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dashboard, Empty, Icon, Modal, QuickAction, SectionTitle } from './components.jsx';
 import Notifications, { useNotifications } from './notifications.jsx';
-import { AccountPanel } from './panels.jsx';
+import { AccountPanel, NameFields } from './panels.jsx';
 import { faNumber } from './Customer.jsx';
 import { useSession } from './session.jsx';
 import { api } from './api.js';
@@ -31,7 +31,25 @@ function StatusTag({ active, activeLabel = 'فعال', inactiveLabel = 'غیرف
   return <span className={`tag${active ? '' : ' tag-inactive'}`}>{active ? activeLabel : inactiveLabel}</span>;
 }
 
-function UserRow({ user, currentUserId, pending, onToggle }) {
+function UserRow({ user, currentUserId, pending, onToggle, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  async function save(event) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setSaving(true);
+    setError('');
+    try {
+      const updated = await api.adminEditUser(user.id, {
+        first_name: data.get('first_name').trim(),
+        last_name: data.get('last_name').trim(),
+      });
+      onSaved(updated);
+      setEditing(false);
+    } catch (failure) { setError(failure.message); }
+    finally { setSaving(false); }
+  }
   const self = user.id === currentUserId;
   return <article className="panel-item admin-row">
     <div className="admin-row-head">
@@ -42,7 +60,16 @@ function UserRow({ user, currentUserId, pending, onToggle }) {
       <StatusTag active={user.is_active} />
     </div>
     <p>{roleLabels[user.role] || user.role}{self ? ' · حساب فعلی شما' : ''}</p>
-    <div className="admin-row-actions">
+    {editing ? <form className="form-stack" onSubmit={save}>
+      <NameFields user={user} />
+      <ErrorLine>{error}</ErrorLine>
+      <div className="admin-row-actions">
+        <button className="primary" disabled={saving}>ذخیرهٔ نام</button>
+        <button className="secondary" type="button" disabled={saving} onClick={() => setEditing(false)}>انصراف</button>
+      </div>
+    </form> : <div className="admin-row-actions">
+      {user.role !== 'ADMIN' && <button className="secondary" disabled={pending}
+        onClick={() => { setError(''); setEditing(true); }}>ویرایش نام</button>}
       <button
         type="button"
         className={user.is_active ? 'danger-button' : 'primary'}
@@ -52,7 +79,7 @@ function UserRow({ user, currentUserId, pending, onToggle }) {
       >
         {user.is_active ? 'غیرفعال کردن' : 'فعال کردن'}
       </button>
-    </div>
+    </div>}
   </article>;
 }
 
@@ -138,7 +165,11 @@ function UsersPanel({ currentUserId }) {
       ? <Empty icon="users">کاربری با این فیلترها پیدا نشد.</Empty>
       : <>
         <p className="admin-count">{faNumber(state.total)} کاربر</p>
-        <div className="panel-list">{state.items.map(user => <UserRow key={user.id} user={user} currentUserId={currentUserId} pending={pendingId === user.id} onToggle={toggle} />)}</div>
+        <div className="panel-list">{state.items.map(user => <UserRow key={user.id} user={user} currentUserId={currentUserId} pending={pendingId === user.id} onToggle={toggle}
+          onSaved={updated => {
+            setState(current => ({ ...current, items: current.items.map(item => item.id === updated.id ? { ...item, ...updated } : item) }));
+            setNotice('نام کاربر تغییر کرد.');
+          }} />)}</div>
       </>}
     <button type="button" className="text-button admin-reload" disabled={state.loading} onClick={() => setReloadKey(key => key + 1)}>به‌روزرسانی فهرست</button>
   </>;
