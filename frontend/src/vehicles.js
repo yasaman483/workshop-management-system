@@ -27,3 +27,11 @@ export function vehicleValidation(data) {
 export const vehicleChanges = (data, original) => Object.fromEntries(
   Object.entries(data).filter(([key, value]) => value !== original[key]),
 );
+
+// Keep each numeric group separate from the Persian letter, even inside native options.
+export function plateLabel(number = '') {
+  const parts = number.match(/^(\d{2})([^\d]+)(\d{3})-(\d{2})$/u);
+  if (!parts) return number;
+  const [, left, letter, serial, region] = parts;
+  return `\u2066${left} \u2067${letter}\u2069 ${serial} | \u2067ایران ${region}\u2069\u2069`;
+}

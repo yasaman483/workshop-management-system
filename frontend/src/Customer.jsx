@@ -4,6 +4,7 @@ import { AccountPanel } from './panels.jsx';
 import { api } from './api.js';
 import { addDateDays, formatJalaliDate, formatJalaliInput, gregorianToday, parseJalaliDate } from './dates.js';
 import SearchPicker from './SearchPicker.jsx';
+import { plateLabel } from './vehicles.js';
 import Vehicles from './Vehicles.jsx';
 import Notifications, { useNotifications } from './notifications.jsx';
 import WorkshopReviews, { ReviewForm } from './reviews.jsx';
@@ -34,7 +35,7 @@ export function Appointments({ appointments, onCancel, onReschedule, onRetry, on
   if (error) return <div className="vehicle-error"><p className="error" role="alert">{error}</p><button className="secondary" onClick={onRetry}>دریافت دوبارهٔ نوبت‌ها</button></div>;
   return appointments.length ? <div className="panel-list">{appointments.map(item => <article key={item.id} className="panel-item">
     <h3>{item.shop_name || `تعمیرگاه ${item.shop_id}`}</h3>
-    <p>{item.vehicle ? `${item.vehicle.brand_name} ${item.vehicle.model_name} · ${item.vehicle.plate_number}` : `خودرو ${item.vehicle_id}`}</p>
+    <p>{item.vehicle ? `${item.vehicle.brand_name} ${item.vehicle.model_name} · ${plateLabel(item.vehicle.plate_number)}` : `خودرو ${item.vehicle_id}`}</p>
     {item.slot_date && <p><time dateTime={`${item.slot_date}T${item.start_time}`}>{appointmentTime(item)} تا {item.end_time?.slice(0, 5)}</time></p>}
     {item.customer_note && <p>{item.customer_note}</p>}
     <span className="tag">{appointmentStatus[item.status] || item.status}</span>
@@ -341,7 +342,7 @@ export default function Customer() {
         {workshopsError && <div className="vehicle-error"><p className="error" role="alert">{workshopsError}</p><button type="button" className="secondary" onClick={() => setWorkshopAttempt(value => value + 1)}>دریافت دوبارهٔ تعمیرگاه‌ها</button></div>}
         {!workshopsLoading && !workshopsError && !workshops.length && <p className="muted" role="status">تعمیرگاه فعالی برای رزرو پیدا نشد.</p>}
         <label>خودرو<SelectField name="vehicle_id" label="خودرو" value={selectedVehicleId} onChange={event => setSelectedVehicleId(event.target.value)} required disabled={!!reschedulingId}>
-          <option value="">انتخاب خودرو</option>{cars.map(car => <option key={car.id} value={car.id}>{car.brand_name} {car.model_name} — {car.plate_number}</option>)}
+          <option value="">انتخاب خودرو</option>{cars.map(car => <option key={car.id} value={car.id}>{car.brand_name} {car.model_name} — {plateLabel(car.plate_number)}</option>)}
         </SelectField></label>
         {carsLoading && <p role="status">در حال دریافت خودروها…</p>}
         {carsError && <div className="vehicle-error"><p className="error" role="alert">{carsError}</p><button type="button" className="secondary" onClick={() => setCarsAttempt(value => value + 1)}>دریافت دوبارهٔ خودروها</button></div>}

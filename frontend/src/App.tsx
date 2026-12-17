@@ -20,6 +20,7 @@ import { AccountPanel } from './panels.jsx'
 import { Modal } from './components.jsx'
 import { useSession } from './session.jsx'
 import Notifications, { NotificationBell, useNotifications } from './notifications.jsx'
+import { plateLabel } from './vehicles.js'
 import './App.css'
 
 const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه']
@@ -1088,7 +1089,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                   </div>
                   <div className="appointment-details">
                     <span><small>خودرو</small><strong>{appointment.vehicle.brand} {appointment.vehicle.model}</strong></span>
-                    <span><small>پلاک</small><strong dir="ltr">{appointment.vehicle.plate_number}</strong></span>
+                    <span><small>پلاک</small><strong>{plateLabel(appointment.vehicle.plate_number)}</strong></span>
                     <span><small>تاریخ</small><strong>{formatDate(appointment.slot_date)}</strong></span>
                     <span><small>ساعت</small><strong dir="ltr">{appointment.start_time.slice(0, 5)} تا {appointment.end_time.slice(0, 5)}</strong></span>
                   </div>
