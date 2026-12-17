@@ -11,8 +11,8 @@ export default function Guest({ navigate }) {
   const signup = () => navigate('/signup');
 
   return <main className="phone dashboard customer guest">
-    {browse && <Modal title={'تعمیرگاه‌ها'} onClose={() => setBrowse('')}>
-      <WorkshopBrowser filters={filters} onBook={login} />
+    {browse && <Modal title={browse === 'suggest' ? 'تعمیرگاه‌های پیشنهادی' : 'تعمیرگاه‌ها'} onClose={() => setBrowse('')}>
+      <WorkshopBrowser filters={filters} suggestions={browse === 'suggest'} onBook={login} />
     </Modal>}
     <header className="dashboard-header">
       <a className="brand" href="/" onClick={event => { event.preventDefault(); login(); }} aria-label="مکامن">
@@ -28,6 +28,7 @@ export default function Guest({ navigate }) {
         {filters.error && <button className="text-button" onClick={filters.retry}>دریافت دوبارهٔ شهر و خدمت</button>}
         <div className="guest-browse">
           <button className="primary search-submit" onClick={() => setBrowse('all')}>جستجوی تعمیرگاه</button>
+          <button className="secondary" onClick={() => setBrowse('suggest')}>تعمیرگاه‌های پیشنهادی</button>
         </div>
       </section>
       <section className="guest-shortcuts">

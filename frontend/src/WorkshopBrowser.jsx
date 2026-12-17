@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { Empty } from './components.jsx';
 import WorkshopReviews from './reviews.jsx';
+import { formatJalaliDate } from './dates.js';
 import SearchPicker from './SearchPicker.jsx';
 
 const weekdays = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
@@ -47,7 +48,36 @@ function WorkingHours({ id }) {
   })}</dl>;
 }
 
-export default function WorkshopBrowser({ filters, initialQuery = '', onBook }) {
+function locationOrNull() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(position => resolve(position.coords), () => resolve(null),
+      { timeout: 6000, maximumAge: 300000 });
+  }).catch(() => null);
+}
+
+async function suggested(city, service) {
+  const coords = await locationOrNull();
+  const params = new URLSearchParams({ limit: '50', max_slots: '50' });
+  if (city) params.set('city_id', city);
+  if (service) params.set('specialty_id', service);
+  if (coords) {
+    params.set('latitude', coords.latitude);
+    params.set('longitude', coords.longitude);
+  }
+  const { results, sorted_by } = await api.suggestions(params);
+  const rows = results.map(row => ({
+    ...row.workshop,
+    distance: row.distance_km,
+    first: row.available_slots[0],
+    capacity: row.available_slots.reduce((sum, slot) => sum + slot.remaining_capacity, 0),
+  }));
+  // The API already orders by exact distance before rounding the displayed kilometers.
+  if (sorted_by !== 'distance') rows.sort((a, b) => b.capacity - a.capacity);
+  return rows;
+}
+
+export default function WorkshopBrowser({ filters, initialQuery = '', suggestions = false, onBook }) {
   const { city, service, cities, specialties } = filters;
   const [query, setQuery] = useState(initialQuery);
   const [rows, setRows] = useState([]);
@@ -64,29 +94,36 @@ export default function WorkshopBrowser({ filters, initialQuery = '', onBook }) 
     setExpanded(null);
     const timer = setTimeout(async () => {
       try {
-        const items = await api.listWorkshops({ q: query, cityId: city, specialtyId: service, limit: 21, offset });
+        const items = suggestions ? await suggested(city, service)
+          : await api.listWorkshops({ q: query, cityId: city, specialtyId: service, limit: 21, offset });
         if (current) setRows(items);
       } catch (failure) { if (current) setError(failure.message); }
       finally { if (current) setLoading(false); }
-    }, 200);
+    }, suggestions ? 0 : 200);
     return () => { current = false; clearTimeout(timer); };
-  }, [query, city, service, attempt, offset]);
+  }, [query, city, service, attempt, offset, suggestions]);
 
   return <div className="workshop-browser">
-    <form className="form-stack" onSubmit={event => event.preventDefault()}>
+    {!suggestions && <form className="form-stack" onSubmit={event => event.preventDefault()}>
       <label>جستجوی تعمیرگاه<input type="search" value={query} onChange={event => { setOffset(0); setQuery(event.target.value); }} placeholder="نام تعمیرگاه، شهر یا خدمت" /></label>
-    </form>
-    {loading ? <p role="status">در حال جستجو…</p>
+    </form>}
+    {loading ? <p role="status">{suggestions ? 'در حال بررسی موقعیت و ظرفیت تعمیرگاه‌ها…' : 'در حال جستجو…'}</p>
       : error ? <><p className="error" role="alert">{error}</p><button className="secondary" onClick={() => setAttempt(n => n + 1)}>تلاش دوباره</button></>
-      : !rows.length ? <Empty icon="search">تعمیرگاهی با این مشخصات پیدا نشد.</Empty>
+      : !rows.length ? <Empty icon="search">{suggestions ? 'در هفت روز آینده نوبت آزادی با این شرایط پیدا نشد.' : 'تعمیرگاهی با این مشخصات پیدا نشد.'}</Empty>
       : <>
-        <div className="panel-list">{rows.slice(0, 20).map(shop => {
+        {suggestions && <p className="muted">{rows[0].distance != null ? 'نزدیک‌ترین تعمیرگاه‌ها' : 'بیشترین ظرفیت آزاد'} در هفت روز آینده</p>}
+        <div className="panel-list">{rows.slice(0, suggestions ? rows.length : 20).map(shop => {
           const open = expanded === shop.id;
           const cityName = cities.find(item => item.id === shop.city_id)?.name;
           return <article className="panel-item workshop-result" key={shop.id}>
             <h3>{shop.name}</h3>
             <p>{[cityName, shop.address].filter(Boolean).join(' · ')}</p>
             <p>{specialties.filter(item => shop.specialty_ids.includes(item.id)).map(item => item.name).join('، ')}</p>
+            {suggestions && <p className="suggestion-info">
+              {shop.distance != null && <span>{shop.distance.toLocaleString('fa-IR')} کیلومتر</span>}
+              <span>{shop.capacity.toLocaleString('fa-IR')} ظرفیت آزاد</span>
+              {shop.first && <span>{formatJalaliDate(shop.first.slot_date)}، ساعت {shop.first.start_time.slice(0, 5)}</span>}
+            </p>}
             <div className="vehicle-actions">
               <button className="primary" onClick={() => onBook(shop)}>رزرو نوبت</button>
               <button className="secondary" aria-expanded={open} onClick={() => setExpanded(open ? null : shop.id)}>{open ? 'بستن جزئیات' : 'ساعت کاری و نظرات'}</button>
@@ -100,7 +137,7 @@ export default function WorkshopBrowser({ filters, initialQuery = '', onBook }) 
           </article>;
         })}</div>
       </>}
-    {(offset > 0 || rows.length > 20) && <div className="vehicle-actions">
+    {!suggestions && (offset > 0 || rows.length > 20) && <div className="vehicle-actions">
       <button className="secondary" disabled={!offset || loading} onClick={() => setOffset(offset - 20)}>قبلی</button>
       <button className="secondary" disabled={rows.length <= 20 || loading} onClick={() => setOffset(offset + 20)}>بعدی</button>
     </div>}

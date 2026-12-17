@@ -220,6 +220,9 @@
 .working-hours { margin:0; padding:6px 12px; border-radius:12px; background:#f6f9fc; }
 .working-hours div { display:flex; justify-content:space-between; padding:6px 0; gap:8px; }
 .working-hours dd { margin:0; }
+.suggestion-info { display:flex; flex-wrap:wrap; gap:6px; }
+.suggestion-info span { padding:4px 8px; border-radius:8px; background:#edf6ff; color:#21567e; }
+
 .report-row { overflow-wrap:anywhere; }
 .report-row .form-stack, .admin-row .form-stack { margin-top:12px; }
 .review-card + .review-card { margin-top:12px; }

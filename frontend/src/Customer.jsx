@@ -247,7 +247,7 @@ export default function Customer() {
     setSelectedSlotId('');
   }
 
-  const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل', review: 'ثبت نظر و امتیاز' };
+  const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل', review: 'ثبت نظر و امتیاز', suggest: 'تعمیرگاه‌های پیشنهادی' };
   return <Dashboard role="customer" active={['search', 'appointments', 'profile'].includes(modal) ? modal : 'home'} onAction={action} unreadCount={notifications.unreadCount}>
     <div className="customer">
       <section className="customer-discovery">
@@ -266,11 +266,11 @@ export default function Customer() {
       <SectionTitle>نوبت‌های پیش رو</SectionTitle>
       <article className="card appointment-preview"><div className="appointment-top"><h3>{next ? next.shop_name : appointmentsLoading ? 'در حال دریافت نوبت‌ها…' : 'هنوز نوبتی ثبت نکرده‌اید'}</h3><span className="tag">{next ? 'ثبت‌شده' : 'بدون نوبت'}</span></div><div className="appointment-bottom"><p>{next ? `${appointmentTime(next)} · ${next.vehicle?.brand_name || ''} ${next.vehicle?.model_name || ''}` : 'برای بررسی اولیه خودرو نوبت بگیرید.'}</p><button className="text-button" onClick={() => action(next ? 'appointments' : 'book')}>{next ? 'مشاهده نوبت' : 'رزرو نوبت'}</button></div></article>
       <SectionTitle>تعمیرگاه‌های پیشنهادی</SectionTitle>
-      <article className="card recommendation"><div className="recommendation-art"><Icon name="wrench" /></div><div className="recommendation-copy"><h3>تعمیرگاه‌های نزدیک شما</h3><p>جستجو بر اساس شهر و نوع خدمت</p><button className="primary" onClick={() => action('search')}>مشاهده و رزرو</button></div></article>
+      <article className="card recommendation"><div className="recommendation-art"><Icon name="wrench" /></div><div className="recommendation-copy"><h3>تعمیرگاه‌های پیشنهادی</h3><p>بر اساس فاصله یا ظرفیت آزاد</p><button className="primary" onClick={() => action('suggest')}>مشاهده و رزرو</button></div></article>
       </section></div>
     </div>
     {modal && <Modal title={titles[modal]} onClose={() => setModal(null)} className={modal === 'cars' ? 'vehicles-modal' : ''}>
-      {modal === 'search' && <WorkshopBrowser filters={filters} initialQuery={query}
+      {['search', 'suggest'].includes(modal) && <WorkshopBrowser filters={filters} initialQuery={query} suggestions={modal === 'suggest'}
         onBook={shop => { setChosenShop(shop); setSelectedWorkshopId(String(shop.id)); action('book'); }} />}
       {modal === 'book' && <form className="form-stack" onSubmit={book}>
         <label>تعمیرگاه<SelectField label="تعمیرگاه" value={selectedWorkshopId} onChange={event => { setSelectedWorkshopId(event.target.value); setSelectedDate(''); setDateInput(''); setSelectedSlotId(''); setAvailableSlots([]); }} required><option value="">انتخاب تعمیرگاه</option>{workshops.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>

@@ -180,6 +180,7 @@ export const api = {
   adminReports: (state, offset) => request(`/admin/review-reports?state=${state}&offset=${offset}&limit=21`, { authenticated: true }),
   resolveReport: (id, body) => request(`/admin/review-reports/${id}`, { method: 'PATCH', body, authenticated: true }),
   workingHours: id => request(`/workshops/${id}/working-hours`),
+  suggestions: params => request(`/workshops/suggestions?${params}`),
   listVehicles: () => request('/vehicles', { authenticated: true }),
   createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
   updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),
