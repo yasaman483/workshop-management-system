@@ -327,6 +327,8 @@
   }
   .manager-section-picker { display:none; }
   .booking-filters, .date-nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:18px; }
+  .booking-action { margin-top:14px; }
+  .appointment-details strong { font-size:13px; }
   .specialty-editor, .weekly-day, .dated-slot { padding:18px; }
   .specialty-editor, .week-editor, .week-editor fieldset, .dated-slots { display:grid; gap:16px; min-width:0; }
   .specialty-editor .primary, .week-editor .primary { justify-self:start; }
@@ -352,6 +354,7 @@
   .top-icon { position:relative; border-radius:50%; padding:0; }
   .top-icon svg { width:21px; height:21px; display:block; }
   .toast { max-width:min(360px,calc(100vw - 48px)); }
+  .review-item, .appointment-notes { overflow-wrap:anywhere; }
   .modal .form-stack > button { width:100%; }
   @media(max-width:900px) {
     .dated-slot, .slot-line { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -366,5 +369,6 @@
     .booking-filters, .date-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
     .date-nav input { width:100%; }
     .dated-slots button, .booking-filters button, .weekly-day button { font-size:11px; padding:6px; }
+    .appointment-details strong { font-size:11px; }
   }
 }

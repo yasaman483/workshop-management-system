@@ -7,7 +7,6 @@ import {
   rolePath,
   type AuthUser,
   type AvailabilitySlot,
-  type ManagerAppointment,
   type City,
   type Holiday,
   type Review,
@@ -21,7 +20,7 @@ import { AccountPanel } from './panels.jsx'
 import { Modal } from './components.jsx'
 import { useSession } from './session.jsx'
 import Notifications, { NotificationBell, useNotifications } from './notifications.jsx'
-import { plateLabel } from './vehicles.js'
+import ManagerBookings from './ManagerBookings.jsx'
 import { jalaliInput, parseJalaliDate } from './dates.js'
 import './App.css'
 
@@ -313,10 +312,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [availabilityShopId, setAvailabilityShopId] = useState<number | null>(null)
   const [availabilityFrom, setAvailabilityFrom] = useState('')
   const [availabilityTo, setAvailabilityTo] = useState('')
-  const [bookedAppointments, setBookedAppointments] = useState<ManagerAppointment[]>([])
-  const [appointmentsLoading, setAppointmentsLoading] = useState(false)
-  const [appointmentsError, setAppointmentsError] = useState('')
-  const [appointmentsAttempt, setAppointmentsAttempt] = useState(0)
   const [shopReviews, setShopReviews] = useState<Review[]>([])
   const [shopRating, setShopRating] = useState<WorkshopRating | null>(null)
   const [reviewsLoading, setReviewsLoading] = useState(false)
@@ -456,28 +451,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
     }).catch(error => { if (active) notify(error.message, true) })
     return () => { active = false }
   }, [selectedId, notify, scheduleAttempt])
-
-  useEffect(() => {
-    if (!selectedId) {
-      setBookedAppointments([])
-      setAppointmentsLoading(false)
-      setAppointmentsError('')
-      return
-    }
-    let active = true
-    setAppointmentsLoading(true)
-    setAppointmentsError('')
-    api.workshopAppointments(selectedId)
-      .then((rows) => { if (active) setBookedAppointments(rows) })
-      .catch((error: unknown) => {
-        if (active) {
-          setBookedAppointments([])
-          setAppointmentsError(error instanceof Error ? error.message : 'دریافت نوبت‌ها انجام نشد.')
-        }
-      })
-      .finally(() => { if (active) setAppointmentsLoading(false) })
-    return () => { active = false }
-  }, [selectedId, appointmentsAttempt])
 
   useEffect(() => {
     if (!selectedId) {
@@ -978,22 +951,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
         </section>
 
         <section className="section" id="appointments">
-          <div className="section-head">
-            <div>
-              <h2>نوبت‌های رزروشده</h2>
-              <p>نوبت‌های ثبت‌شده برای تعمیرگاه انتخاب‌شده را مشاهده کنید.</p>
-            </div>
-            <div className="section-tools">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setAppointmentsAttempt((attempt) => attempt + 1)}
-                disabled={!selectedId || appointmentsLoading}
-              >
-                {appointmentsLoading ? 'در حال دریافت…' : 'به‌روزرسانی'}
-              </button>
-            </div>
-          </div>
           <div className="toolbar card appointments-toolbar">
             <div className="control">
               <label htmlFor="appointments-workshop">تعمیرگاه</label>
@@ -1008,50 +965,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
               </select>
             </div>
           </div>
-          {appointmentsError && (
-            <div className="api-note appointments-error" role="alert">
-              <span>{appointmentsError}</span>
-              <button type="button" className="quiet" onClick={() => setAppointmentsAttempt((attempt) => attempt + 1)}>
-                تلاش دوباره
-              </button>
-            </div>
-          )}
-          {!appointmentsError && !selectedId && (
-            <p className="api-note">برای دیدن نوبت‌ها ابتدا یک تعمیرگاه ثبت یا انتخاب کنید.</p>
-          )}
-          {!appointmentsError && selectedId && appointmentsLoading && (
-            <p className="api-note" role="status">در حال دریافت نوبت‌های رزروشده…</p>
-          )}
-          {!appointmentsError && selectedId && !appointmentsLoading && bookedAppointments.length === 0 && (
-            <p className="api-note">برای این تعمیرگاه نوبت رزروشده‌ای وجود ندارد.</p>
-          )}
-          {!appointmentsError && bookedAppointments.length > 0 && (
-            <div className="appointment-list">
-              {bookedAppointments.map((appointment) => (
-                <article className="card manager-appointment-card" key={appointment.id}>
-                  <div className="appointment-card-head">
-                    <div>
-                      <h3>{appointment.customer.first_name} {appointment.customer.last_name}</h3>
-                      <a href={`tel:${appointment.customer.phone}`} dir="ltr">{appointment.customer.phone}</a>
-                    </div>
-                    <span className="status"><i className="dot" />رزروشده</span>
-                  </div>
-                  <div className="appointment-details">
-                    <span><small>خودرو</small><strong>{appointment.vehicle.brand} {appointment.vehicle.model}</strong></span>
-                    <span><small>پلاک</small><strong>{plateLabel(appointment.vehicle.plate_number)}</strong></span>
-                    <span><small>تاریخ</small><strong>{formatDate(appointment.slot_date)}</strong></span>
-                    <span><small>ساعت</small><strong dir="ltr">{appointment.start_time.slice(0, 5)} تا {appointment.end_time.slice(0, 5)}</strong></span>
-                  </div>
-                  {(appointment.customer_note || appointment.shop_note) && (
-                    <div className="appointment-notes">
-                      {appointment.customer_note && <p><b>یادداشت مالک خودرو:</b> {appointment.customer_note}</p>}
-                      {appointment.shop_note && <p><b>یادداشت تعمیرگاه:</b> {appointment.shop_note}</p>}
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
-          )}
+          {selectedId && <ManagerBookings key={selectedId} shopId={selectedId} />}
         </section>
 
         <section className="section" id="reviews">

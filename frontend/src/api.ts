@@ -272,8 +272,8 @@ export const api = {
     request<AvailabilitySlot[]>(
       `/workshops/${id}/availability?from_date=${from_date}&to_date=${to_date}`,
     ),
-  workshopAppointments: (id: number, status = 'BOOKED') => {
-    const params = new URLSearchParams({ status, limit: '200' })
+  workshopAppointments: (id: number, status = 'BOOKED', offset = 0) => {
+    const params = new URLSearchParams({ status, offset: String(offset), limit: '21' })
     return request<ManagerAppointment[]>(`/workshops/${id}/appointments?${params}`, {
       authenticated: true,
     })
