@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Brand, Modal } from './components.jsx';
-import { api, normalizePhone, rolePath } from './api.js';
+import { api, normalizeDigits, normalizePhone, rolePath } from './api.js';
 import { useSession } from './session.jsx';
 import './auth.css';
 
@@ -97,7 +97,7 @@ export default function Auth({ signup, navigate }) {
       </div>}
       <div className="auth-options">
         <label><input type="checkbox" name={signup ? 'terms' : 'remember'} required={signup} defaultChecked={!signup && Boolean(remembered)} /><span>{signup ? <>با <button type="button" className="text-button" onClick={() => setModal('terms')}>قوانین و شرایط استفاده مکامن</button> موافقم.</> : 'مرا به خاطر بسپار'}</span></label>
-        {!signup && <button type="button" className="text-button" onClick={() => setModal('reset')}>رمز عبور خود را فراموش کرده‌اید؟</button>}
+        {!signup && <button type="button" className="text-button" onClick={() => navigate('/recover')}>رمز عبور خود را فراموش کرده‌اید؟</button>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {registered && <p className="success" role="status">حساب شما ایجاد شد؛ برای ادامه از صفحهٔ ورود اقدام کنید.</p>}
@@ -105,6 +105,72 @@ export default function Auth({ signup, navigate }) {
       <p className="auth-switch">{signup ? 'حساب کاربری دارید؟ ' : 'حساب کاربری ندارید؟'}<a href={signup ? '/login' : '/signup'} onClick={event => { event.preventDefault(); navigate(signup ? '/login' : '/signup'); }}>{signup ? 'وارد شوید' : 'ثبت‌نام کنید'}</a></p>
     </form>
     <Promo compact={signup} />
-    {modal && <Modal title={modal === 'terms' ? 'قوانین و شرایط استفاده' : 'بازیابی رمز عبور'} onClose={() => setModal(null)}><p className="modal-copy">{modal === 'terms' ? 'از اطلاعات شخصی خود و دیگران محافظت کنید. ثبت نوبت و ارائه خدمات باید با هماهنگی تعمیرگاه انجام شود.' : 'بازیابی رمز عبور هنوز در این نسخه در دسترس نیست.'}</p><button className="primary" onClick={() => setModal(null)}>متوجه شدم</button></Modal>}
+    {modal === 'terms' && <Modal title="قوانین و شرایط استفاده" onClose={() => setModal(null)}><p className="modal-copy">از اطلاعات شخصی خود و دیگران محافظت کنید. ثبت نوبت و ارائه خدمات باید با هماهنگی تعمیرگاه انجام شود.</p><button className="primary" onClick={() => setModal(null)}>متوجه شدم</button></Modal>}
+  </main>;
+}
+
+export function Recovery({ navigate }) {
+  const { recover, loading } = useSession();
+  const [phone, setPhone] = useState('');
+  const [token, setToken] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const [seconds, setSeconds] = useState(0);
+  const step = token ? 'reset' : phone ? 'verify' : 'request';
+  const titles = { request: 'بازیابی رمز عبور', verify: 'تأیید کد پیامک', reset: 'انتخاب رمز عبور جدید' };
+  const submitLabels = { request: 'دریافت کد', verify: 'تأیید کد', reset: 'ذخیرهٔ رمز و ورود' };
+
+  useEffect(() => {
+    if (!seconds) return;
+    const timer = setTimeout(() => setSeconds(seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (pending || loading) return;
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    setPending(true);
+    setError('');
+    try {
+      if (step === 'request' || event.nativeEvent.submitter?.name === 'resend') {
+        const number = phone || normalizePhone(data.phone);
+        if (!/^09\d{9}$/.test(number)) throw new Error('شمارهٔ همراه ۱۱ رقمی را با ۰۹ وارد کنید.');
+        await api.requestRecovery(number);
+        setPhone(number);
+        setSeconds(60);
+      } else if (step === 'verify') {
+        const code = normalizeDigits(data.code.trim());
+        if (!/^\d{6}$/.test(code)) throw new Error('کد شش‌رقمی را وارد کنید.');
+        const result = await api.verifyRecovery(phone, code);
+        setToken(result.reset_token);
+      } else {
+        if (data.new_password !== data.confirm) throw new Error('تکرار رمز با رمز جدید یکسان نیست.');
+        const profile = await recover({ phone, reset_token: token, new_password: data.new_password });
+        navigate(rolePath(profile.role));
+      }
+    } catch (failure) { setError(failure.message); }
+    finally { setPending(false); }
+  }
+
+  return <main className="phone auth login recovery">
+    <header className="auth-heading"><h1 className="brand"><Brand /></h1><p>{titles[step]}</p>
+      <small>{step === 'request' ? 'شمارهٔ همراه حساب خود را وارد کنید.' : step === 'verify'
+        ? <>اگر این شماره ثبت شده باشد، کد شش‌رقمی برای <bdi>{phone}</bdi> پیامک می‌شود. اعتبار کد ۵ دقیقه است.</>
+        : 'رمز جدید باید ۸ تا ۶۴ کاراکتر و شامل حرف و عدد باشد.'}</small>
+    </header>
+    <form className="auth-form" key={step} onSubmit={submit}>
+      {step === 'request' && <input autoFocus aria-label="شماره تلفن همراه" type="tel" name="phone" autoComplete="tel" maxLength={11} placeholder="شماره تماس" required />}
+      {step === 'verify' && <input autoFocus aria-label="کد پیامک" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="کد شش‌رقمی" required />}
+      {step === 'reset' && <><PasswordInput name="new_password" label="رمز عبور جدید" /><PasswordInput name="confirm" label="تکرار رمز عبور جدید" /></>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="primary auth-submit" disabled={pending || loading}>{pending ? 'در حال ارسال…' : submitLabels[step]}</button>
+      <div className="recovery-links">
+        {step === 'verify' && <button className="text-button" name="resend" formNoValidate disabled={pending || seconds > 0}>ارسال مجدد {seconds > 0 && seconds.toLocaleString('fa-IR')}</button>}
+        {phone && <button type="button" className="text-button" disabled={pending} onClick={() => { setPhone(''); setToken(''); setError(''); }}>شروع دوباره</button>}
+        <button type="button" className="text-button" disabled={pending} onClick={() => navigate('/login')}>بازگشت به ورود</button>
+      </div>
+    </form>
+    <Promo />
   </main>;
 }

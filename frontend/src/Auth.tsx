@@ -133,7 +133,7 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
   const [registered, setRegistered] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [modal, setModal] = useState<'terms' | 'reset' | null>(null)
+  const [modal, setModal] = useState<'terms' | null>(null)
   const [remembered] = useState(() => {
     try {
       const phone = localStorage.getItem('makamen.remembered') || ''
@@ -319,9 +319,7 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
               </span>
             </label>
             {!signup && (
-              <button type="button" className="text-button" onClick={() => setModal('reset')}>
-                رمز عبور خود را فراموش کرده‌اید؟
-              </button>
+              <a className="text-button" href="/recover">رمز عبور خود را فراموش کرده‌اید؟</a>
             )}
           </div>
           {error && (
@@ -353,13 +351,11 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
         <Promo compact={signup} />
         {modal && (
           <Modal
-            title={modal === 'terms' ? 'قوانین و شرایط استفاده' : 'بازیابی رمز عبور'}
+            title="قوانین و شرایط استفاده"
             onClose={() => setModal(null)}
           >
             <p className="modal-copy">
-              {modal === 'terms'
-                ? 'از اطلاعات شخصی خود و دیگران محافظت کنید. ثبت نوبت و ارائه خدمات باید با هماهنگی تعمیرگاه انجام شود.'
-                : 'بازیابی رمز عبور هنوز در این نسخه در دسترس نیست.'}
+              از اطلاعات شخصی خود و دیگران محافظت کنید. ثبت نوبت و ارائه خدمات باید با هماهنگی تعمیرگاه انجام شود.
             </p>
             <button className="primary" onClick={() => setModal(null)}>
               متوجه شدم

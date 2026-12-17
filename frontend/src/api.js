@@ -10,6 +10,12 @@ export class ApiError extends Error {
 }
 
 function errorMessage(status, body, path = '') {
+  const detail = typeof body?.detail === 'string' ? body.detail : '';
+  if (path.startsWith('/auth/recovery')) {
+    if (status === 503) return 'ارسال پیامک بازیابی در حال حاضر فعال نیست.';
+    if (status === 400) return 'کد یا مهلت بازیابی معتبر نیست. دوباره درخواست کد بدهید.';
+    if (detail === 'Choose a different password') return 'رمز جدید باید با رمز قبلی متفاوت باشد.';
+  }
   if (path.startsWith('/admin')) {
     const detail = String(body?.detail || '');
     if (status === 409) {
@@ -109,7 +115,7 @@ function errorMessage(status, body, path = '') {
   if (status === 422) {
     const field = body?.detail?.[0]?.loc?.at(-1);
     if (field === 'phone') return 'شماره تلفن را به صورت 09123456789 وارد کنید.';
-    if (field === 'password') return 'رمز باید ۸ تا ۶۴ کاراکتر، شامل حرف و عدد و حداکثر ۷۲ بایت باشد.';
+    if (['password', 'new_password'].includes(field)) return 'رمز باید ۸ تا ۶۴ کاراکتر، شامل حرف و عدد و حداکثر ۷۲ بایت باشد.';
     return 'اطلاعات واردشده معتبر نیست. فیلدهای فرم را بررسی کنید.';
   }
   return 'ارتباط با سرویس حساب کاربری برقرار نشد. دوباره تلاش کنید.';
@@ -152,6 +158,13 @@ export const normalizePhone = value => normalizeDigits(value.trim());
 export const rolePath = role => ({ CUSTOMER: '/customer', SHOP_MANAGER: '/manager', ADMIN: '/admin' })[role];
 
 export const api = {
+  requestRecovery: phone => request('/auth/recovery/request', { method: 'POST', body: { phone } }),
+  verifyRecovery: (phone, code) => request('/auth/recovery/verify', { method: 'POST', body: { phone, code } }),
+  async completeRecovery(body) {
+    const data = await request('/auth/recovery/complete', { method: 'POST', body });
+    accessToken = data.access_token;
+    return api.me();
+  },
   listVehicles: () => request('/vehicles', { authenticated: true }),
   createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
   updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),

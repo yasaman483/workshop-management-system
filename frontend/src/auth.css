@@ -70,4 +70,6 @@
 .role-choice span { display:grid; place-items:center; min-height:40px; font-size:12px; border:1px solid #dce5ef; border-radius:8px; color:var(--navy); background:#f8fafd; }
 .role-choice input:checked + span { background:var(--navy); border-color:var(--navy); color:white; font-weight:700; }
 .role-choice input:focus-visible + span { outline:3px solid #86b8ff; outline-offset:2px; }
+.recovery-links { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; margin-top:16px; font-size:12px; }
+.recovery .auth-heading small { display:block; line-height:2; font-size:12px; }
 @media (min-width:1024px) { .role-choice span { font-size:14px; min-height:48px; } }

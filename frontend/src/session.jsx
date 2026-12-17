@@ -36,12 +36,19 @@ export function SessionProvider({ children }) {
     return profile;
   }
 
+  async function recover(body) {
+    const profile = await api.completeRecovery(body);
+    setUser(profile);
+    setError('');
+    return profile;
+  }
+
   async function logout() {
     await api.logout();
     setUser(null);
   }
 
-  return <SessionContext.Provider value={{ user, loading, error, restore, login, logout }}>{children}</SessionContext.Provider>;
+  return <SessionContext.Provider value={{ user, loading, error, restore, login, logout, recover }}>{children}</SessionContext.Provider>;
 }
 
 export const useSession = () => useContext(SessionContext);
