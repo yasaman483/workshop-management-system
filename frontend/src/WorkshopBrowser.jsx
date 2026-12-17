@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { Empty } from './components.jsx';
+import WorkshopReviews from './reviews.jsx';
 import SearchPicker from './SearchPicker.jsx';
 
 const weekdays = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
@@ -88,12 +89,13 @@ export default function WorkshopBrowser({ filters, initialQuery = '', onBook }) 
             <p>{specialties.filter(item => shop.specialty_ids.includes(item.id)).map(item => item.name).join('، ')}</p>
             <div className="vehicle-actions">
               <button className="primary" onClick={() => onBook(shop)}>رزرو نوبت</button>
-              <button className="secondary" aria-expanded={open} onClick={() => setExpanded(open ? null : shop.id)}>{open ? 'بستن جزئیات' : 'ساعت کاری'}</button>
+              <button className="secondary" aria-expanded={open} onClick={() => setExpanded(open ? null : shop.id)}>{open ? 'بستن جزئیات' : 'ساعت کاری و نظرات'}</button>
             </div>
             {open && <div className="workshop-public-info">
               {shop.description && <p>{shop.description}</p>}
               <a href={`tel:${shop.phone}`}>تماس با تعمیرگاه · <bdi>{shop.phone}</bdi></a>
               <h4>ساعت کاری</h4><WorkingHours id={shop.id} />
+              <h4>نظرات و امتیاز</h4><WorkshopReviews workshopId={shop.id} />
             </div>}
           </article>;
         })}</div>

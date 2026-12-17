@@ -3,11 +3,11 @@ import { Dashboard, Empty, Icon, Modal, QuickAction, SectionTitle } from './comp
 import { AccountPanel } from './panels.jsx';
 import { api } from './api.js';
 import { addDateDays, formatJalaliDate, formatJalaliInput, gregorianToday, isFutureSlot, jalaliInput, parseJalaliDate } from './dates.js';
-import SearchPicker from './SearchPicker.jsx';
+import WorkshopBrowser, { WorkshopFilters, useWorkshopFilters } from './WorkshopBrowser.jsx';
 import { plateLabel } from './vehicles.js';
 import Vehicles from './Vehicles.jsx';
 import Notifications, { useNotifications } from './notifications.jsx';
-import WorkshopReviews, { ReviewForm } from './reviews.jsx';
+import { ReviewForm } from './reviews.jsx';
 import './dashboard.css';
 
 export const services = ['سرویس دوره‌ای', 'تعویض روغن', 'تعمیر موتور', 'برق خودرو'];
@@ -40,18 +40,9 @@ export function Appointments({ appointments, onCancel, onReschedule, onRetry, on
 
 export default function Customer() {
   const [modal, setModal] = useState(null);
-  const [city, setCity] = useState('');
-  const [service, setService] = useState('');
+  const filters = useWorkshopFilters();
   const [query, setQuery] = useState('');
-  const [cities, setCities] = useState([]);
-  const [specialties, setSpecialties] = useState([]);
-  const [referenceLoading, setReferenceLoading] = useState(true);
-  const [referenceError, setReferenceError] = useState('');
-  const [referenceAttempt, setReferenceAttempt] = useState(0);
-  const [searchWorkshops, setSearchWorkshops] = useState([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState('');
-  const [searchAttempt, setSearchAttempt] = useState(0);
+  const [chosenShop, setChosenShop] = useState(null);
   const [cars, setCars] = useState([]);
   const [carsLoading, setCarsLoading] = useState(true);
   const [carsError, setCarsError] = useState('');
@@ -82,28 +73,12 @@ export default function Customer() {
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [reviewTarget, setReviewTarget] = useState(null);
   const [reviewNotice, setReviewNotice] = useState('');
-  const [reviewsWorkshopId, setReviewsWorkshopId] = useState(null);
   const notifications = useNotifications(modal === null || modal === 'notifications');
-  const cityOptions = cities.map(item => ({ value: String(item.id), label: item.name }));
-  const specialtyOptions = specialties.map(item => ({ value: String(item.id), label: item.name }));
   const next = [...appointments].filter(item => item.status === 'BOOKED' && item.slot_date && isFutureSlot(item)).sort((a, b) => `${a.slot_date}${a.start_time}`.localeCompare(`${b.slot_date}${b.start_time}`))[0];
   const displaySlots = availableSlots.filter(isFutureSlot);
   const futureSlots = displaySlots.filter(slot => slot.availability === 'OPEN');
   const futureCalendarSlots = calendarSlots.filter(isFutureSlot);
   const availableDates = [...new Set(futureCalendarSlots.filter(slot => slot.availability === 'OPEN').map(slot => slot.slot_date))].sort();
-
-  useEffect(() => {
-    let current = true;
-    setReferenceLoading(true);
-    setReferenceError('');
-    Promise.all([api.listWorkshopCities(), api.listWorkshopSpecialties()])
-      .then(([cityItems, specialtyItems]) => {
-        if (current) { setCities(cityItems); setSpecialties(specialtyItems); }
-      })
-      .catch(failure => { if (current) setReferenceError(failure.message); })
-      .finally(() => { if (current) setReferenceLoading(false); });
-    return () => { current = false; };
-  }, [referenceAttempt]);
 
   useEffect(() => {
     let current = true;
@@ -140,23 +115,11 @@ export default function Customer() {
     setWorkshopsLoading(true);
     setWorkshopsError('');
     api.listWorkshops()
-      .then(items => { if (current) { setWorkshops(items); if (!selectedWorkshopId && items.length) setSelectedWorkshopId(String(items[0].id)); } })
+      .then(items => { if (current) { setWorkshops(chosenShop && !items.some(shop => shop.id === chosenShop.id) ? [chosenShop, ...items] : items); if (!selectedWorkshopId && items.length) setSelectedWorkshopId(String(items[0].id)); } })
       .catch(failure => { if (current) { setWorkshops([]); setWorkshopsError(failure.message); } })
       .finally(() => { if (current) setWorkshopsLoading(false); });
     return () => { current = false; };
   }, [modal, workshopAttempt]);
-
-  useEffect(() => {
-    if (modal !== 'search') return;
-    let current = true;
-    setSearchLoading(true);
-    setSearchError('');
-    api.listWorkshops({ q: query, cityId: city, specialtyId: service })
-      .then(items => { if (current) setSearchWorkshops(items); })
-      .catch(failure => { if (current) { setSearchWorkshops([]); setSearchError(failure.message); } })
-      .finally(() => { if (current) setSearchLoading(false); });
-    return () => { current = false; };
-  }, [modal, query, city, service, searchAttempt]);
 
   useEffect(() => {
     if (modal !== 'book' || !selectedWorkshopId) {
@@ -205,7 +168,7 @@ export default function Customer() {
     if (id === 'home') { setModal(null); return; }
     if (id === 'search') setQuery(search);
     if (id === 'book') { setBookingError(''); setReschedulingId(null); setSelectedDate(''); setDateInput(''); setSelectedSlotId(''); }
-    if (id === 'notifications') notifications.loadList();
+    if (id === 'appointments') reloadAppointments();
     setModal(id);
   }
 
@@ -220,11 +183,6 @@ export default function Customer() {
     setReviewNotice('نظر شما با موفقیت ثبت شد؛ ممنون از بازخورد شما!');
     setReviewTarget(null);
     setModal('appointments');
-  }
-
-  function openReviews(workshopId) {
-    setReviewsWorkshopId(workshopId);
-    setModal('reviews');
   }
 
   async function reloadAppointments() {
@@ -289,16 +247,15 @@ export default function Customer() {
     setSelectedSlotId('');
   }
 
-  const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل', review: 'ثبت نظر و امتیاز', reviews: 'نظرات تعمیرگاه' };
+  const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل', review: 'ثبت نظر و امتیاز' };
   return <Dashboard role="customer" active={['search', 'appointments', 'profile'].includes(modal) ? modal : 'home'} onAction={action} unreadCount={notifications.unreadCount}>
     <div className="customer">
       <section className="customer-discovery">
       <h1 className="customer-intro">بهترین خدمات را برای خودروی خود پیدا کنید.</h1>
       <p className="desktop-intro">تعمیرگاه مورد نظر را پیدا کنید و برای مراقبت از خودروی خود برنامه بریزید.</p>
       <form onSubmit={event => { event.preventDefault(); action('search'); }}>
-        <div className="search-filters"><div className="select-field"><SearchPicker id="customer-city" label="شهر" options={cityOptions} value={city} onChange={setCity} placeholder={referenceLoading ? 'در حال دریافت شهرها…' : 'جستجو یا انتخاب شهر'} disabled={referenceLoading || !!referenceError} /></div><div className="select-field"><SearchPicker id="customer-specialty" label="خدمات" options={specialtyOptions} value={service} onChange={setService} placeholder={referenceLoading ? 'در حال دریافت خدمات…' : 'جستجو یا انتخاب خدمت'} disabled={referenceLoading || !!referenceError} /></div></div>
-        {referenceLoading && <p role="status">در حال دریافت شهرها و تخصص‌ها…</p>}
-        {referenceError && <div className="vehicle-error"><p className="error" role="alert">{referenceError}</p><button type="button" className="secondary" onClick={() => setReferenceAttempt(value => value + 1)}>دریافت دوبارهٔ شهرها و تخصص‌ها</button></div>}
+        <WorkshopFilters {...filters} />
+        {filters.error && <button className="text-button" type="button" onClick={filters.retry}>دریافت دوبارهٔ شهرها و تخصص‌ها</button>}
         <button className="primary search-submit" type="submit">جستجوی تعمیرگاه</button>
       </form>
       </section>
@@ -313,20 +270,8 @@ export default function Customer() {
       </section></div>
     </div>
     {modal && <Modal title={titles[modal]} onClose={() => setModal(null)} className={modal === 'cars' ? 'vehicles-modal' : ''}>
-      {modal === 'search' && <>
-        <form className="form-stack" onSubmit={event => event.preventDefault()}><label>نام تعمیرگاه<input value={query} onChange={event => setQuery(event.target.value)} placeholder="جستجو..." /></label></form>
-        {searchLoading && <p role="status">در حال جستجوی تعمیرگاه‌ها…</p>}
-        {searchError && <div className="vehicle-error"><p className="error" role="alert">{searchError}</p><button className="secondary" onClick={() => setSearchAttempt(value => value + 1)}>جستجوی دوباره</button></div>}
-        {!searchLoading && !searchError && (searchWorkshops.length ? <div className="panel-list">{searchWorkshops.map(item => <article className="panel-item" key={item.id}>
-          <h3>{item.name}</h3>
-          <p>{cities.find(cityItem => cityItem.id === item.city_id)?.name || ''} · {item.address}</p>
-          <p>{specialties.filter(specialtyItem => item.specialty_ids.includes(specialtyItem.id)).map(specialtyItem => specialtyItem.name).join('، ')}</p>
-          <p className="vehicle-actions">
-            <button className="primary" onClick={() => { setSelectedWorkshopId(String(item.id)); action('book'); }}>رزرو نوبت</button>
-            <button className="secondary" onClick={() => openReviews(item.id)}>نظرات و امتیاز</button>
-          </p>
-        </article>)}</div> : <Empty icon="search">تعمیرگاهی با این مشخصات پیدا نشد.</Empty>)}
-      </>}
+      {modal === 'search' && <WorkshopBrowser filters={filters} initialQuery={query}
+        onBook={shop => { setChosenShop(shop); setSelectedWorkshopId(String(shop.id)); action('book'); }} />}
       {modal === 'book' && <form className="form-stack" onSubmit={book}>
         <label>تعمیرگاه<SelectField label="تعمیرگاه" value={selectedWorkshopId} onChange={event => { setSelectedWorkshopId(event.target.value); setSelectedDate(''); setDateInput(''); setSelectedSlotId(''); setAvailableSlots([]); }} required><option value="">انتخاب تعمیرگاه</option>{workshops.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>
         {workshopsLoading && <p role="status">در حال دریافت تعمیرگاه‌ها…</p>}
@@ -382,7 +327,6 @@ export default function Customer() {
       {modal === 'history' && <Empty>هنوز خدمتی برای خودروهای شما ثبت نشده است.</Empty>}
       {modal === 'notifications' && <Notifications source={notifications} />}
       {modal === 'review' && reviewTarget && <ReviewForm appointmentId={reviewTarget.id} shopName={reviewTarget.shop_name} onSubmit={submitReview} />}
-      {modal === 'reviews' && <WorkshopReviews workshopId={reviewsWorkshopId} onCloseModal={() => setModal('search')} />}
       {modal === 'profile' && <AccountPanel />}
     </Modal>}
   </Dashboard>;

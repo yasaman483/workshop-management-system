@@ -232,8 +232,8 @@ export const api = {
   rescheduleAppointment: (appointmentId, newSlotId) => request(`/appointments/${appointmentId}/reschedule`, { method: 'POST', body: { new_slot_id: newSlotId }, authenticated: true }),
 
   createReview: body => request('/reviews', { method: 'POST', body, authenticated: true }),
-  workshopReviews: workshopId => request(`/workshops/${workshopId}/reviews`, { authenticated: true }),
-  workshopRating: workshopId => request(`/workshops/${workshopId}/rating`, { authenticated: true }),
+  workshopReviews: workshopId => request(`/workshops/${workshopId}/reviews`),
+  workshopRating: workshopId => request(`/workshops/${workshopId}/rating`),
   reportReview: (reviewId, reason) => request(`/reviews/${reviewId}/reports`, { method: 'POST', body: { reason }, authenticated: true }),
 
   notifications: (filters = {}) => {
