@@ -19,6 +19,7 @@ import {
 import { AccountPanel } from './panels.jsx'
 import { Modal } from './components.jsx'
 import { useSession } from './session.jsx'
+import Notifications, { NotificationBell, useNotifications } from './notifications.jsx'
 import './App.css'
 
 const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه']
@@ -310,6 +311,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const session = useSession()
   const [standaloneUser, setUser] = useState<AuthUser | null>(null)
   const user = embedded ? session.user : standaloneUser
+  const notifications = useNotifications(Boolean(user))
   const [routePath, setRoutePath] = useState(
     () => window.location.pathname.replace(/\/$/, '') || '/',
   )
@@ -765,15 +767,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
           <button
             className="top-icon"
             type="button"
-            aria-label="اعلان‌ها"
+            aria-label={notifications.unreadCount ? 'اعلان‌های خوانده‌نشده ' + notifications.unreadCount : 'اعلان‌ها'}
             aria-expanded={openPopover === 'notifications'}
-            aria-controls="workshop-notifications"
             onClick={() => setOpenPopover('notifications')}
           >
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-              <path d="M10 21h4" />
-            </svg>
+            <NotificationBell unreadCount={notifications.unreadCount} />
           </button>
         </div>
         <div className="topbar-popover">
@@ -792,31 +790,15 @@ function App({ embedded = false }: { embedded?: boolean }) {
         </div>
       </header>
       {openPopover && (
-        <div className="manager-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpenPopover(null) }}>
-          {openPopover === 'profile' ? (
-            <section className="manager-dialog profile-dialog" id="workshop-profile" role="dialog" aria-modal="true" aria-labelledby="manager-profile-title">
-              <div className="manager-dialog-heading">
-                <h2 id="manager-profile-title">پروفایل</h2>
-                <button type="button" className="manager-dialog-close" aria-label="بستن" onClick={() => setOpenPopover(null)}><NavIcon name="close" /></button>
-              </div>
-              {embedded ? <AccountPanel /> : (
-                <button className="primary" onClick={handleLogout}>خروج از حساب</button>
-              )}
-            </section>
-          ) : (
-            <section className="manager-dialog notifications-dialog" id="workshop-notifications" role="dialog" aria-modal="true" aria-labelledby="manager-notifications-title">
-              <div className="manager-dialog-heading">
-                <h2 id="manager-notifications-title">اعلان‌ها</h2>
-                <button type="button" className="manager-dialog-close" aria-label="بستن" onClick={() => setOpenPopover(null)}><NavIcon name="close" /></button>
-              </div>
-              <div className="manager-notifications-empty">
-                <NavIcon name="bell" />
-                <p>اعلان جدیدی ندارید.</p>
-                <p className="api-note">اعلان‌های نوبت (رزرو، لغو و تغییر زمان) برای مالک خودرو ثبت می‌شوند؛ برای پیگیری از بخش «نوبت‌های رزروشده» و «نظرات مالکان خودرو» استفاده کنید.</p>
-              </div>
-            </section>
+        <Modal title={openPopover === 'profile' ? 'پروفایل' : 'اعلان‌ها'} onClose={() => setOpenPopover(null)}>
+          {openPopover === 'notifications' ? <Notifications source={notifications} /> : embedded ? <AccountPanel /> : (
+            <div className="form-stack">
+              <strong>{user?.first_name} {user?.last_name}</strong>
+              <p>{user?.phone}</p>
+              <button className="primary" onClick={handleLogout}>خروج از حساب</button>
+            </div>
           )}
-        </div>
+        </Modal>
       )}
       <aside className="sidebar" aria-label="منوی مدیریت تعمیرگاه">
         <div className="side-caption">مدیریت تعمیرگاه</div>

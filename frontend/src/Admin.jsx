@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dashboard, Empty, Icon, Modal, QuickAction, SectionTitle } from './components.jsx';
+import Notifications, { useNotifications } from './notifications.jsx';
 import { AccountPanel } from './panels.jsx';
 import { faNumber } from './Customer.jsx';
 import { useSession } from './session.jsx';
@@ -468,6 +469,7 @@ function AdminsPanel({ onCreated }) {
 }
 
 export default function Admin() {
+  const notifications = useNotifications();
   const [modal, setModal] = useState(null);
   const [counts, setCounts] = useState({ users: 0, activeWorkshops: 0, activeSpecialties: 0, createdAdmins: 0 });
   const { user } = useSession();
@@ -498,7 +500,7 @@ export default function Admin() {
   function action(id) { setModal(id === 'home' ? null : id); }
   function closeModal() { setModal(null); loadCounts(); }
 
-  return <Dashboard role="admin" active={['users', 'workshops', 'management'].includes(modal) ? modal : 'home'} onAction={action}>
+  return <Dashboard role="admin" unreadCount={notifications.unreadCount} active={['users', 'workshops', 'management'].includes(modal) ? modal : 'home'} onAction={action}>
     <section className="management-banner"><div><h1>مدیریت یکپارچه مکامن</h1><p>کاربران، مراکز خدماتی و دسته‌بندی‌ها را در یک محیط مدیریت کنید.</p></div><span className="icon-circle"><Icon name="shield" /></span></section>
     <SectionTitle>نمای کلی سامانه</SectionTitle>
     <div className="stats-grid">{stats.map(([count, label, icon]) => <article className="card stat" key={label}><div className="stat-label"><span>{label}</span><span className="icon-circle"><Icon name={icon} /></span></div><strong>{faNumber(count)}</strong></article>)}</div>
@@ -515,7 +517,7 @@ export default function Admin() {
       {modal === 'users' && <UsersPanel currentUserId={user.id} />}
       {modal === 'workshops' && <WorkshopsPanel />}
       {modal === 'categories' && <CategoriesPanel />}
-      {modal === 'notifications' && <Empty icon="bell">اعلان جدیدی ندارید.</Empty>}
+      {modal === 'notifications' && <Notifications source={notifications} />}
       {modal === 'profile' && <AccountPanel />}
       {modal === 'management' && <div className="form-stack">
         <button className="secondary" onClick={() => action('categories')}>دسته‌بندی و تخصص‌ها</button>
