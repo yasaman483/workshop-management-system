@@ -15,6 +15,7 @@ import {
   type Workshop,
   type WorkshopRating,
   type WorkingDay,
+  type ScheduleDayInput,
 } from './api.ts'
 import { AccountPanel } from './panels.jsx'
 import { Modal } from './components.jsx'
@@ -24,7 +25,7 @@ import { plateLabel } from './vehicles.js'
 import { jalaliInput, parseJalaliDate } from './dates.js'
 import './App.css'
 
-const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه']
+import { WeeklySchedule, WEEKDAYS } from './ManagerSchedule.jsx'
 
 interface FormState {
   name: string
@@ -46,15 +47,18 @@ const emptyForm: FormState = {
   specialty_ids: [],
 }
 
-function emptyDay(weekday: number): WorkingDay {
-  return { weekday, open_time: '08:00', close_time: '16:00', slots: [] }
-}
-
 function normalizeWorkingDays(rows: WorkingDay[]): WorkingDay[] {
   const unique = new Map<number, WorkingDay>()
   for (const day of rows) {
     if (day.weekday >= 0 && day.weekday < WEEKDAYS.length && !unique.has(day.weekday)) {
-      unique.set(day.weekday, day)
+      unique.set(day.weekday, {
+        weekday: day.weekday,
+        open_time: day.open_time.slice(0, 5),
+        close_time: day.close_time.slice(0, 5),
+        slots: day.slots.filter(slot => slot.is_active !== false).map(slot => ({
+          ...slot, start_time: slot.start_time.slice(0, 5), end_time: slot.end_time.slice(0, 5),
+        })),
+      })
     }
   }
   return [...unique.values()].sort((a, b) => a.weekday - b.weekday)
@@ -281,6 +285,8 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [mine, setMine] = useState<Workshop[]>([])
   const [directory, setDirectory] = useState<Workshop[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const currentShop = useRef(selectedId)
+  currentShop.current = selectedId
   const [form, setForm] = useState<FormState>(emptyForm)
   const [position, setPosition] = useState<[number, number] | null>(null)
 
@@ -291,6 +297,9 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [directorySpecialty, setDirectorySpecialty] = useState('')
   const [sortBy, setSortBy] = useState('id')
 
+  const [scheduleError, setScheduleError] = useState('')
+  const [scheduleAttempt, setScheduleAttempt] = useState(0)
+  const [scheduleShopId, setScheduleShopId] = useState<number | null>(null)
   const [days, setDays] = useState<WorkingDay[]>([])
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -423,25 +432,27 @@ function App({ embedded = false }: { embedded?: boolean }) {
   }, [embedded, loadMine, loadReferences, run])
 
   useEffect(() => {
+    setDays([])
+    setHolidays([])
+    setScheduleError('')
+    setScheduleShopId(null)
+    setFromDate('')
+    setToDate('')
+    setHolidayFrom('')
+    setHolidayTo('')
+    setHolidayReason('')
     if (!selectedId) return
     let active = true
-    void (async () => {
-      try {
-        const [schedule, holidayRows] = await Promise.all([
-          api.schedule(selectedId),
-          api.holidays(selectedId),
-        ])
-        if (!active) return
-        setDays(normalizeWorkingDays(schedule.days))
-        setHolidays(holidayRows)
-      } catch (error) {
-        if (active) notify(error instanceof Error ? error.message : 'خطایی رخ داد.', true)
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [selectedId, notify])
+    api.schedule(selectedId).then(schedule => {
+      if (!active) return
+      setDays(normalizeWorkingDays(schedule.days))
+      setScheduleShopId(selectedId)
+    }).catch(error => { if (active) setScheduleError(error.message) })
+    api.holidays(selectedId).then(rows => {
+      if (active) setHolidays(rows)
+    }).catch(error => { if (active) notify(error.message, true) })
+    return () => { active = false }
+  }, [selectedId, notify, scheduleAttempt])
 
   useEffect(() => {
     if (!selectedId) {
@@ -594,35 +605,16 @@ function App({ embedded = false }: { embedded?: boolean }) {
     })
   }
 
-  async function saveSchedule() {
-    if (!selectedId) return notify('ابتدا تعمیرگاهی را انتخاب کنید.', true)
-    const activeDays = normalizeWorkingDays(days).filter((day) => day.slots.length > 0)
-    if (
-      activeDays.some((day) =>
-        day.slots.some((slot) => {
-          const start = new Date(`1970-01-01T${slot.start_time}`).getTime()
-          const end = new Date(`1970-01-01T${slot.end_time}`).getTime()
-          return end - start !== 4 * 60 * 60 * 1000
-        }),
-      )
-    ) {
-      return notify('هر بازهٔ نوبت باید دقیقاً ۴ ساعت باشد.', true)
-    }
-    await run(async () => {
-      const payload = [...activeDays].sort((a, b) => a.weekday - b.weekday).map((day) => ({
-        weekday: day.weekday,
-        open_time: day.open_time,
-        close_time: day.close_time,
-        slots: day.slots.map((slot) => ({
-          start_time: slot.start_time,
-          end_time: slot.end_time,
-          capacity: slot.capacity,
-        })),
-      }))
-      const result = await api.saveSchedule(selectedId, payload)
-      setDays(normalizeWorkingDays(result.days))
-      notify('برنامهٔ کاری ذخیره شد.')
-    })
+  async function saveSchedule(draft: ScheduleDayInput[]) {
+    if (!selectedId || selectedId !== scheduleShopId) return
+    const payload = draft.map(({ weekday, open_time, close_time, slots }) => ({
+      weekday, open_time, close_time,
+      slots: slots.map(({ start_time, end_time, capacity }) => ({ start_time, end_time, capacity })),
+    }))
+    const result = await api.saveSchedule(selectedId, payload)
+    if (currentShop.current !== selectedId) return
+    setDays(normalizeWorkingDays(result.days))
+    notify('برنامهٔ کاری ذخیره شد.')
   }
 
   async function generate() {
@@ -677,8 +669,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
     const query = mineQuery.trim()
     return (!query || shop.name.includes(query)) && (!mineCity || String(shop.city_id) === mineCity)
   })
-  const missingWeekday = WEEKDAYS.findIndex((_, weekday) => !days.some((day) => day.weekday === weekday))
-
   if (!ready)
     return (
       <div className="app">
@@ -1309,191 +1299,14 @@ function App({ embedded = false }: { embedded?: boolean }) {
         </section>
 
         <section className="section" id="schedule">
-          <div className="section-head">
-            <div>
-              <h2>برنامهٔ کاری هفتگی</h2>
-              <p>روز و ساعت فعالیت، بازه‌های چهار ساعته و ظرفیت هر بازه را تنظیم کنید.</p>
-            </div>
-            <span className="chip">{selected?.name ?? 'تعمیرگاهی انتخاب نشده'}</span>
-          </div>
-          <div className="card">
-            <div className="days">
-              {days.map((day, index) => (
-                <div className="day-row" key={`${selectedId}-${day.weekday}`}>
-                  <label className="day-name">
-                    <input
-                      type="checkbox"
-                      checked={day.slots.length > 0}
-                      onChange={(e) =>
-                        setDays((current) =>
-                          current.map((item, i) =>
-                            i === index
-                              ? {
-                                  ...item,
-                                  slots: e.target.checked
-                                    ? [
-                                        item.slots[0] ?? {
-                                          id: 0,
-                                          start_time: '08:00',
-                                          end_time: '12:00',
-                                          capacity: 3,
-                                          is_active: true,
-                                        },
-                                      ]
-                                    : [],
-                                }
-                              : item,
-                          ),
-                        )
-                      }
-                    />
-                    {WEEKDAYS[day.weekday]}
-                  </label>
-                  <label className="control">
-                    <input
-                      type="time"
-                      value={day.open_time}
-                      onChange={(e) =>
-                        setDays((current) =>
-                          current.map((item, i) =>
-                            i === index ? { ...item, open_time: e.target.value } : item,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                  <label className="control">
-                    <input
-                      type="time"
-                      value={day.close_time}
-                      onChange={(e) =>
-                        setDays((current) =>
-                          current.map((item, i) =>
-                            i === index ? { ...item, close_time: e.target.value } : item,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                  <div className="day-slots">
-                    {day.slots.map((slot, slotIndex) => (
-                      <div className="slot-pill" key={slot.id || slotIndex}>
-                        <input
-                          type="time"
-                          value={slot.start_time}
-                          onChange={(e) =>
-                            setDays((current) =>
-                              current.map((item, i) =>
-                                i === index
-                                  ? {
-                                      ...item,
-                                      slots: item.slots.map((s, si) =>
-                                        si === slotIndex
-                                          ? {
-                                              ...s,
-                                              start_time: e.target.value,
-                                              end_time: `${String((Number(e.target.value.split(':')[0]) + 4) % 24).padStart(2, '0')}:${e.target.value.split(':')[1]}`,
-                                            }
-                                          : s,
-                                      ),
-                                    }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                        <span>– {slot.end_time}</span>
-                        <input
-                          type="number"
-                          min="1"
-                          max="32767"
-                          value={slot.capacity}
-                          onChange={(e) =>
-                            setDays((current) =>
-                              current.map((item, i) =>
-                                i === index
-                                  ? {
-                                      ...item,
-                                      slots: item.slots.map((s, si) =>
-                                        si === slotIndex
-                                          ? {
-                                              ...s,
-                                              capacity: Number(e.target.value),
-                                            }
-                                          : s,
-                                      ),
-                                    }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
-                    ))}
-                    {day.slots.length === 0 && <span className="help">روز کاری ثبت نشده</span>}
-                    {day.slots.length > 0 &&
-                      day.slots.length <
-                        Math.floor(
-                          (Number(day.close_time.split(':')[0]) * 60 +
-                            Number(day.close_time.split(':')[1]) -
-                            Number(day.open_time.split(':')[0]) * 60 -
-                            Number(day.open_time.split(':')[1])) /
-                            240,
-                        ) && (
-                        <button
-                          className="quiet"
-                          type="button"
-                          onClick={() =>
-                            setDays((current) =>
-                              current.map((item, i) =>
-                                i === index
-                                  ? {
-                                      ...item,
-                                      slots: [
-                                        ...item.slots,
-                                        {
-                                          id: 0,
-                                          start_time:
-                                            item.slots[item.slots.length - 1]?.end_time ??
-                                            item.open_time,
-                                          end_time: `${String((Number((item.slots[item.slots.length - 1]?.end_time ?? item.open_time).split(':')[0]) + 4) % 24).padStart(2, '0')}:00`,
-                                          capacity: 3,
-                                          is_active: true,
-                                        },
-                                      ],
-                                    }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          ＋ بازه
-                        </button>
-                      )}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="schedule-foot">
-              <small>هر بازهٔ نوبت باید ۴ ساعت باشد؛ ظرفیت عددی مثبت است.</small>
-              <div className="card-actions">
-                <button
-                  className="quiet"
-                  type="button"
-                  disabled={missingWeekday < 0}
-                  onClick={() => {
-                    if (missingWeekday < 0) return
-                    setDays((current) => normalizeWorkingDays([...current, emptyDay(missingWeekday)]))
-                  }}
-                >
-                  {missingWeekday < 0 ? 'همهٔ روزها اضافه شده‌اند' : `افزودن ${WEEKDAYS[missingWeekday]}`}
-                </button>
-                <button className="primary" type="button" onClick={() => void saveSchedule()}>
-                  ذخیرهٔ برنامه
-                </button>
-              </div>
-            </div>
-          </div>
+          {selectedId && <>
+            {scheduleError ? <div className="vehicle-error">
+              <p role="alert" className="error">{scheduleError}</p>
+              <button className="secondary" onClick={() => setScheduleAttempt(n => n + 1)}>تلاش دوباره</button>
+            </div> : scheduleShopId === selectedId
+              ? <WeeklySchedule key={selectedId} days={days} onSave={saveSchedule} />
+              : <p className="api-note">در انتظار دریافت برنامهٔ تعمیرگاه…</p>}
+          </>}
         </section>
 
         <section className="section" id="slots">

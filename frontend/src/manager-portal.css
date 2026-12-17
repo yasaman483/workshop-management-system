@@ -321,11 +321,41 @@
 }
 
 @scope (.manager-portal) {
+  .shop-switch select, .manager-section-picker, .week-editor input:not([type=checkbox]), .slot-line output, .dated-slots input {
+    display:block; min-width:0; height:42px; padding:8px 10px; color:var(--navy); font-size:14px;
+    background:#fbfcfe; border:1px solid #dce5ef; border-radius:9px; font-weight:500;
+  }
+  .manager-section-picker { display:none; }
+  .specialty-editor, .weekly-day, .dated-slot { padding:18px; }
+  .specialty-editor, .week-editor, .week-editor fieldset, .dated-slots { display:grid; gap:16px; min-width:0; }
+  .specialty-editor .primary, .week-editor .primary { justify-self:start; }
+  .week-editor fieldset { border:0; padding:0; margin:0; }
+  .week-editor h2, .dated-slots h2, .section > h2 { font-size:19px; margin:0; }
+  .section > h2 { margin-bottom:18px; }
+  .week-editor > p:not(.error) { color:#657e97; font-size:13px; line-height:2; margin:0; }
+  .day-head, .slot-line, .dated-slot { display:grid; align-items:end; gap:12px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .day-head { align-items:center; }
+  .day-head .day-switch { display:flex; align-items:center; gap:10px; font-weight:700; color:var(--navy); font-size:15px; }
+  .day-switch input { width:18px; height:18px; accent-color:var(--navy); }
+  .weekly-day label, .dated-slot label { min-width:0; display:grid; gap:6px; color:#637b96; font-size:12px; }
+  .weekly-day input:not([type=checkbox]), .slot-line output, .dated-slot input { width:100%; text-align:center; }
+  .slot-line { margin-top:12px; border-top:1px solid var(--line); padding-top:12px; grid-template-columns:repeat(3,minmax(0,1fr)) auto; }
+  .weekly-day .secondary { margin-top:12px; }
+  .slot-line .remove-range { color:var(--red); }
   .top-icon { position:relative; border-radius:50%; padding:0; }
   .top-icon svg { width:21px; height:21px; display:block; }
   .toast { max-width:min(360px,calc(100vw - 48px)); }
   .modal .form-stack > button { width:100%; }
+  @media(max-width:900px) {
+    .dated-slot, .slot-line { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .day-head { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .day-head .day-switch { grid-column:1/-1; }
+  }
   @media(max-width:700px) {
     .top-icon svg { width:18px; height:18px; }
+    .week-editor h2, .dated-slots h2, .section > h2 { font-size:16px; }
+    .weekly-day, .dated-slot, .specialty-editor { padding:12px; min-width:0; }
+    .weekly-day label, .dated-slot label, .week-editor > p:not(.error) { font-size:11px; }
+    .dated-slots button, .booking-filters button, .weekly-day button { font-size:11px; padding:6px; }
   }
 }
