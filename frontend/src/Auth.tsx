@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, normalizePhone, type AuthUser } from './api'
+import { RoleChoice } from './Auth.jsx'
 import './auth.css'
 
 function Brand() {
@@ -179,11 +180,12 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
           last_name: data.lastName.trim(),
           phone,
           password: data.password,
+          role: data.role,
         })
         accountCreated = true
       }
       const profile = await api.login(phone, data.password)
-      if (!signup && profile.role !== 'ADMIN' && profile.role !== data.role) {
+      if (!signup && data.role && profile.role !== 'ADMIN' && profile.role !== data.role) {
         try {
           await api.logout()
         } catch {
@@ -259,12 +261,7 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
             required
             maxLength={11}
           />
-          {!signup && (
-            <select name="role" aria-label="نوع حساب" defaultValue="CUSTOMER">
-              <option value="CUSTOMER">مالک خودرو</option>
-              <option value="SHOP_MANAGER">مدیر تعمیرگاه</option>
-            </select>
-          )}
+          <RoleChoice signup={signup} />
           <div className="password-field">
             <input
               name="password"

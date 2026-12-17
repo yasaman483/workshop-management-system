@@ -62,3 +62,12 @@
   .promo.compact img { width: 145px; height: 165px; }
   .promo.compact .dot-pattern { right: 130px; }
 }
+
+.role-choice { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.role-choice { margin-top:14px; }
+.role-choice label { position:relative; cursor:pointer; }
+.role-choice input { position:absolute; opacity:0; width:1px; height:1px; }
+.role-choice span { display:grid; place-items:center; min-height:40px; font-size:12px; border:1px solid #dce5ef; border-radius:8px; color:var(--navy); background:#f8fafd; }
+.role-choice input:checked + span { background:var(--navy); border-color:var(--navy); color:white; font-weight:700; }
+.role-choice input:focus-visible + span { outline:3px solid #86b8ff; outline-offset:2px; }
+@media (min-width:1024px) { .role-choice span { font-size:14px; min-height:48px; } }

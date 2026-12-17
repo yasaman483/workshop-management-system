@@ -24,8 +24,12 @@ export function SessionProvider({ children }) {
 
   useEffect(() => { restore(); }, []);
 
-  async function login(phone, password) {
+  async function login(phone, password, selectedRole) {
     const profile = await api.login(phone, password);
+    if (selectedRole && profile.role !== 'ADMIN' && selectedRole !== profile.role) {
+      await logout();
+      throw new Error('نوع حساب انتخاب‌شده با این شماره مطابقت ندارد. گزینهٔ دیگر را انتخاب کنید.');
+    }
     if (!rolePath(profile.role)) throw new Error('نقش حساب کاربری شناخته‌شده نیست.');
     setError('');
     setUser(profile);
