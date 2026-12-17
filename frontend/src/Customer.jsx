@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Dashboard, Empty, Icon, Modal, QuickAction, SectionTitle } from './components.jsx';
 import { AccountPanel } from './panels.jsx';
 import { api } from './api.js';
-import { addDateDays, formatJalaliDate, formatJalaliInput, gregorianToday, parseJalaliDate } from './dates.js';
+import { addDateDays, formatJalaliDate, formatJalaliInput, gregorianToday, isFutureSlot, jalaliInput, parseJalaliDate } from './dates.js';
 import SearchPicker from './SearchPicker.jsx';
 import { plateLabel } from './vehicles.js';
 import Vehicles from './Vehicles.jsx';
@@ -22,12 +22,6 @@ const appointmentStatus = { BOOKED: 'رزروشده', ATTENDED: 'انجام‌ش
 
 function appointmentTime(item) {
   return `${formatJalaliDate(item.slot_date)}، ${item.start_time.slice(0, 5)}`;
-}
-
-function isFutureSlot(slot) {
-  if (slot.slot_date !== today()) return slot.slot_date > today();
-  const nowInTehran = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
-  return slot.start_time.slice(0, 5) > nowInTehran;
 }
 
 export function Appointments({ appointments, onCancel, onReschedule, onRetry, onReview, loading = false, error = '', cancelingId = null }) {
@@ -289,12 +283,9 @@ export default function Customer() {
   }
 
   function updateManualDate(value) {
-    const digits = value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[^\d]/g, '').slice(0, 8);
-    const formatted = digits.length > 4 ? `${digits.slice(0, 4)}/${digits.slice(4, 6)}${digits.length > 6 ? `/${digits.slice(6)}` : ''}` : digits;
+    const formatted = jalaliInput(value);
     setDateInput(formatted);
-    if (digits.length !== 8) { setSelectedDate(''); setSelectedSlotId(''); return; }
-    const isoDate = parseJalaliDate(`${digits.slice(0, 4)}/${digits.slice(4, 6)}/${digits.slice(6)}`);
-    setSelectedDate(isoDate);
+    setSelectedDate(formatted.length === 10 ? parseJalaliDate(formatted) : '');
     setSelectedSlotId('');
   }
 

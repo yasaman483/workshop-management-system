@@ -21,6 +21,7 @@ import { Modal } from './components.jsx'
 import { useSession } from './session.jsx'
 import Notifications, { NotificationBell, useNotifications } from './notifications.jsx'
 import { plateLabel } from './vehicles.js'
+import { jalaliInput, parseJalaliDate } from './dates.js'
 import './App.css'
 
 const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه']
@@ -57,56 +58,6 @@ function normalizeWorkingDays(rows: WorkingDay[]): WorkingDay[] {
     }
   }
   return [...unique.values()].sort((a, b) => a.weekday - b.weekday)
-}
-
-function toLatinDigits(value: string) {
-  return value.replace(/[۰-۹٠-٩]/g, (digit) =>
-    String(digit.charCodeAt(0) - (digit >= '۰' ? 1776 : 1632)),
-  )
-}
-
-function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number, number] {
-  jy += 1595
-  let days = -355668 + 365 * jy + Math.floor(jy / 33) * 8 + Math.floor(((jy % 33) + 3) / 4)
-  days += jd + (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186)
-  let gy = 400 * Math.floor(days / 146097)
-  days %= 146097
-  if (days > 36524) {
-    gy += 100 * Math.floor(--days / 36524)
-    days %= 36524
-    if (days >= 365) days++
-  }
-  gy += 4 * Math.floor(days / 1461)
-  days %= 1461
-  if (days > 365) {
-    gy += Math.floor((days - 1) / 365)
-    days = (days - 1) % 365
-  }
-  let gd = days + 1
-  const leap = gy % 4 === 0 && (gy % 100 !== 0 || gy % 400 === 0)
-  const monthDays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-  let gm = 0
-  while (gm < 12 && gd > monthDays[gm]) gd -= monthDays[gm++]
-  return [gy, gm + 1, gd]
-}
-
-function parseJalaliDate(value: string): string | null {
-  const normalized = toLatinDigits(value.trim()).replace(/[.-]/g, '/')
-  const match = normalized.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/)
-  const compact = normalized.match(/^(\d{4})(\d{2})(\d{2})$/)
-  if (!match && !compact) return null
-  const values = match || compact!
-  const jy = Number(values[1])
-  const jm = Number(values[2])
-  const jd = Number(values[3])
-  if (jm < 1 || jm > 12 || jd < 1 || jd > (jm <= 6 ? 31 : jm <= 11 ? 30 : 30)) return null
-  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd)
-  const iso = `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`
-  const parts = new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', {
-    timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric',
-  }).formatToParts(new Date(`${iso}T00:00:00Z`))
-  const result = Object.fromEntries(parts.map((part) => [part.type, Number(part.value)]))
-  return result.year === jy && result.month === jm && result.day === jd ? iso : null
 }
 
 function jalaliDay(value: string) {
@@ -1563,7 +1514,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 maxLength={10}
                 placeholder="۱۴۰۵/۰۹/۱۶"
                 value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={(e) => setFromDate(jalaliInput(e.target.value))}
               />
             </div>
             <div className="control">
@@ -1576,7 +1527,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 maxLength={10}
                 placeholder="۱۴۰۵/۰۹/۱۶"
                 value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
+                onChange={(e) => setToDate(jalaliInput(e.target.value))}
               />
             </div>
             <button className="primary" type="button" onClick={() => void generate()}>
@@ -1607,7 +1558,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                   dir="ltr"
                   placeholder="۱۴۰۴/۰۱/۰۱"
                   value={holidayFrom}
-                  onChange={(e) => setHolidayFrom(e.target.value)}
+                  onChange={(e) => setHolidayFrom(jalaliInput(e.target.value))}
                   aria-describedby="holiday-date-help"
                 />
               </div>
@@ -1620,7 +1571,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                   dir="ltr"
                   placeholder="۱۴۰۴/۰۱/۰۱"
                   value={holidayTo}
-                  onChange={(e) => setHolidayTo(e.target.value)}
+                  onChange={(e) => setHolidayTo(jalaliInput(e.target.value))}
                   aria-describedby="holiday-date-help"
                 />
               </div>
@@ -1743,7 +1694,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 maxLength={10}
                 placeholder="۱۴۰۵/۰۹/۱۶"
                 value={availabilityFrom}
-                onChange={(e) => setAvailabilityFrom(e.target.value)}
+                onChange={(e) => setAvailabilityFrom(jalaliInput(e.target.value))}
               />
             </div>
             <div className="control">
@@ -1756,7 +1707,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 maxLength={10}
                 placeholder="۱۴۰۵/۰۹/۱۶"
                 value={availabilityTo}
-                onChange={(e) => setAvailabilityTo(e.target.value)}
+                onChange={(e) => setAvailabilityTo(jalaliInput(e.target.value))}
               />
             </div>
             <span className="help">برای هر تعمیرگاه، دکمهٔ بررسی زمان‌ها را بزنید.</span>
