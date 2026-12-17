@@ -99,6 +99,7 @@ export default function Auth({ signup, navigate }) {
         <label><input type="checkbox" name={signup ? 'terms' : 'remember'} required={signup} defaultChecked={!signup && Boolean(remembered)} /><span>{signup ? <>با <button type="button" className="text-button" onClick={() => setModal('terms')}>قوانین و شرایط استفاده مکامن</button> موافقم.</> : 'مرا به خاطر بسپار'}</span></label>
         {!signup && <button type="button" className="text-button" onClick={() => navigate('/recover')}>رمز عبور خود را فراموش کرده‌اید؟</button>}
       </div>
+      {!signup && window.location.search === '?updated=1' && <p className="success">اطلاعات ذخیره شد. با مشخصات جدید وارد شوید.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {registered && <p className="success" role="status">حساب شما ایجاد شد؛ برای ادامه از صفحهٔ ورود اقدام کنید.</p>}
       <button type="submit" className="primary auth-submit" disabled={pending || loading || registered}>{pending ? 'در حال ارسال…' : signup ? 'ایجاد حساب کاربری' : 'ورود'}</button>
@@ -107,6 +108,15 @@ export default function Auth({ signup, navigate }) {
     <Promo compact={signup} />
     {modal === 'terms' && <Modal title="قوانین و شرایط استفاده" onClose={() => setModal(null)}><p className="modal-copy">از اطلاعات شخصی خود و دیگران محافظت کنید. ثبت نوبت و ارائه خدمات باید با هماهنگی تعمیرگاه انجام شود.</p><button className="primary" onClick={() => setModal(null)}>متوجه شدم</button></Modal>}
   </main>;
+}
+
+export function PasswordInput({ name, label, required = true, current = false }) {
+  const [visible, setVisible] = useState(false);
+  return <div className="password-field">
+    <input name={name} type={visible ? 'text' : 'password'} aria-label={label} placeholder={label}
+      autoComplete={current ? 'current-password' : 'new-password'} required={required} minLength={current ? 1 : 8} maxLength={64} />
+    <PasswordVisibilityButton visible={visible} onToggle={() => setVisible(value => !value)} />
+  </div>;
 }
 
 export function Recovery({ navigate }) {

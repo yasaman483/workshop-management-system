@@ -16,6 +16,11 @@ function errorMessage(status, body, path = '') {
     if (status === 400) return 'کد یا مهلت بازیابی معتبر نیست. دوباره درخواست کد بدهید.';
     if (detail === 'Choose a different password') return 'رمز جدید باید با رمز قبلی متفاوت باشد.';
   }
+  if (path === '/auth/me') {
+    if (detail === 'Current password required') return 'رمز فعلی درست نیست.';
+    if (detail.includes('Fixed administrator')) return 'شمارهٔ مدیر پیش‌فرض قابل تغییر نیست.';
+    if (status === 401) return 'دوباره وارد حساب شوید.';
+  }
   if (path.startsWith('/admin')) {
     const detail = String(body?.detail || '');
     if (status === 409) {
@@ -158,6 +163,8 @@ export const normalizePhone = value => normalizeDigits(value.trim());
 export const rolePath = role => ({ CUSTOMER: '/customer', SHOP_MANAGER: '/manager', ADMIN: '/admin' })[role];
 
 export const api = {
+  get accessToken() { return accessToken; },
+  editProfile: body => request('/auth/me', { method: 'PATCH', body, authenticated: true }),
   requestRecovery: phone => request('/auth/recovery/request', { method: 'POST', body: { phone } }),
   verifyRecovery: (phone, code) => request('/auth/recovery/verify', { method: 'POST', body: { phone, code } }),
   async completeRecovery(body) {

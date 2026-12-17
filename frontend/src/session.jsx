@@ -36,6 +36,23 @@ export function SessionProvider({ children }) {
     return profile;
   }
 
+  async function updateProfile(changes) {
+    const saved = await api.editProfile(changes);
+    setUser(saved);
+    if (changes.phone || changes.new_password) {
+      try {
+        if (localStorage.getItem('makamen.remembered') === user.phone)
+          localStorage.setItem('makamen.remembered', saved.phone);
+      } catch { /* Optional storage */ }
+      // The server revokes existing sessions after a phone or password change.
+      try { await login(saved.phone, changes.new_password || changes.current_password); }
+      catch {
+        setUser(null);
+        window.location.assign('/login?updated=1');
+      }
+    }
+  }
+
   async function recover(body) {
     const profile = await api.completeRecovery(body);
     setUser(profile);
@@ -48,7 +65,7 @@ export function SessionProvider({ children }) {
     setUser(null);
   }
 
-  return <SessionContext.Provider value={{ user, loading, error, restore, login, logout, recover }}>{children}</SessionContext.Provider>;
+  return <SessionContext.Provider value={{ user, loading, error, restore, login, logout, updateProfile, recover }}>{children}</SessionContext.Provider>;
 }
 
 export const useSession = () => useContext(SessionContext);

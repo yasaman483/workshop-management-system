@@ -63,7 +63,7 @@
   .promo.compact .dot-pattern { right: 130px; }
 }
 
-.role-choice { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.role-choice, .account-names { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .role-choice { margin-top:14px; }
 .role-choice label { position:relative; cursor:pointer; }
 .role-choice input { position:absolute; opacity:0; width:1px; height:1px; }
@@ -72,4 +72,8 @@
 .role-choice input:focus-visible + span { outline:3px solid #86b8ff; outline-offset:2px; }
 .recovery-links { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; margin-top:16px; font-size:12px; }
 .recovery .auth-heading small { display:block; line-height:2; font-size:12px; }
+.account-form .password-field { margin:0; }
+.account-form .password-field input { padding-left:46px; box-shadow:none; }
+.account-form small { line-height:1.9; }
+.account-names label { min-width:0; }
 @media (min-width:1024px) { .role-choice span { font-size:14px; min-height:48px; } }

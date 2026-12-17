@@ -16,6 +16,9 @@ import {
   type WorkshopRating,
   type WorkingDay,
 } from './api.ts'
+import { AccountPanel } from './panels.jsx'
+import { Modal } from './components.jsx'
+import { useSession } from './session.jsx'
 import './App.css'
 
 const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه']
@@ -304,7 +307,9 @@ function SearchablePicker({
 }
 
 function App({ embedded = false }: { embedded?: boolean }) {
-  const [user, setUser] = useState<AuthUser | null>(null)
+  const session = useSession()
+  const [standaloneUser, setUser] = useState<AuthUser | null>(null)
+  const user = embedded ? session.user : standaloneUser
   const [routePath, setRoutePath] = useState(
     () => window.location.pathname.replace(/\/$/, '') || '/',
   )
@@ -439,6 +444,10 @@ function App({ embedded = false }: { embedded?: boolean }) {
   }, [])
 
   useEffect(() => {
+    if (embedded) {
+      void Promise.all([run(loadReferences), run(loadMine)]).finally(() => setReady(true))
+      return
+    }
     void (async () => {
       try {
         await api.refresh()
@@ -449,7 +458,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           window.history.replaceState({}, '', target)
           setRoutePath(target)
         }
-        await Promise.all([loadReferences(), loadMine(), loadDirectory()])
+        await Promise.all([loadReferences(), loadMine()])
       } catch {
         // A new session needs login; reference lists remain public.
         await run(loadReferences)
@@ -457,7 +466,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
         setReady(true)
       }
     })()
-  }, [loadDirectory, loadMine, loadReferences, run])
+  }, [embedded, loadMine, loadReferences, run])
 
   useEffect(() => {
     if (!selectedId) return
@@ -773,7 +782,6 @@ function App({ embedded = false }: { embedded?: boolean }) {
             type="button"
             aria-label="حساب کاربری"
             aria-expanded={openPopover === 'profile'}
-            aria-controls="workshop-profile"
             onClick={() => setOpenPopover('profile')}
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -791,15 +799,9 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 <h2 id="manager-profile-title">پروفایل</h2>
                 <button type="button" className="manager-dialog-close" aria-label="بستن" onClick={() => setOpenPopover(null)}><NavIcon name="close" /></button>
               </div>
-              <div className="manager-profile-details">
-                <span className="manager-profile-avatar"><NavIcon name="user" /></span>
-                <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
-                {user && <span dir="ltr">{user.phone}</span>}
-                <span className="manager-profile-role">مدیر تعمیرگاه</span>
-              </div>
-              <button type="button" className="manager-logout-button" onClick={() => void handleLogout()}>
-                <NavIcon name="logout" />خروج از حساب
-              </button>
+              {embedded ? <AccountPanel /> : (
+                <button className="primary" onClick={handleLogout}>خروج از حساب</button>
+              )}
             </section>
           ) : (
             <section className="manager-dialog notifications-dialog" id="workshop-notifications" role="dialog" aria-modal="true" aria-labelledby="manager-notifications-title">
