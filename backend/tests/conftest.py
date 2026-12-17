@@ -1,15 +1,26 @@
-import itertools
 import os
-from contextlib import contextmanager
+
+# Captured before the SQLite fallback below so the PostgreSQL fixtures can tell
+# "the caller configured a database" apart from "nothing was configured".
+_PRECONFIGURED_DATABASE_URL = os.environ.get("DATABASE_URL")
+
+os.environ.setdefault("DATABASE_URL", "sqlite://")
+
+import itertools
 from pathlib import Path
 from typing import Callable, Iterator, Optional
 
 import pytest
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from contextlib import contextmanager
 
 # Project root: workshop-management-system/
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -26,12 +37,18 @@ def _default_database_url() -> str:
     return f"postgresql+psycopg://{user}:{password}@{host}:{port}/{db}"
 
 
-DATABASE_URL = os.getenv("DATABASE_URL") or _default_database_url()
+def _postgres_url() -> str:
+    """Postgres instance the branch's real-database tests run against."""
+    return _PRECONFIGURED_DATABASE_URL or _default_database_url()
 
+
+# ---------------------------------------------------------------------------
+# Real PostgreSQL — fixtures for tests/db (workshop schema)
+# ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="session")
 def engine() -> Engine:
-    eng = create_engine(DATABASE_URL, pool_pre_ping=True)
+    eng = create_engine(_postgres_url(), pool_pre_ping=True)
     # Fail fast if the database is unreachable.
     with eng.connect() as conn:
         conn.execute(text("SELECT 1"))
@@ -46,13 +63,68 @@ def db(engine: Engine) -> Session:
     transaction = connection.begin()
     SessionLocal = sessionmaker(bind=connection, autoflush=False, autocommit=False)
     session = SessionLocal()
-
     try:
         yield session
     finally:
         session.close()
         transaction.rollback()
         connection.close()
+
+
+@contextmanager
+def _without_postgres_only_checks(metadata):
+    """SQLite cannot create CHECKs that use INTERVAL; hide them while creating tables."""
+    from sqlalchemy import CheckConstraint
+
+    removed = []
+    for table in metadata.tables.values():
+        for constraint in list(table.constraints):
+            if (
+                isinstance(constraint, CheckConstraint)
+                and "INTERVAL" in str(constraint.sqltext).upper()
+            ):
+                table.constraints.remove(constraint)
+                removed.append((table, constraint))
+    try:
+        yield
+    finally:
+        for table, constraint in removed:
+            table.constraints.add(constraint)
+
+
+@pytest.fixture
+def valid_user_data():
+    return {
+        "first_name": "علی",
+        "last_name": "رضایی",
+        "phone": "09121234567",
+        "password": "Passw0rd1",
+    }
+
+
+@pytest.fixture
+def db_session():
+    from app.db.base import Base
+    import app.modules.auth.models  # noqa: F401
+    import app.modules.vehicles.models  # noqa: F401
+    import app.modules.workshops.models  # noqa: F401
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    with _without_postgres_only_checks(Base.metadata):
+        Base.metadata.create_all(engine)
+
+    TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    session = TestingSession()
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
 
 
 # ---------------------------------------------------------------------------
@@ -380,3 +452,46 @@ def seed_workshop(db: Session) -> int:
 
     db.flush()
     return shop_id
+
+
+@pytest.fixture
+def create_user(db_session):
+    from app.modules.auth.models import User, UserRole
+    from app.core.security import hash_password
+
+    def _create(
+        phone="09121234567",
+        password="Passw0rd1",
+        role=UserRole.CUSTOMER,
+        is_active=True,
+        first_name="علی",
+        last_name="رضایی",
+    ):
+        user = User(
+            first_name=first_name,
+            last_name=last_name,
+            phone=phone,
+            password_hash=hash_password(password),
+            role=role,
+            is_active=is_active,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.refresh(user)
+        return user
+
+    return _create
+
+
+@pytest.fixture
+def client(db_session):
+    from app.main import app
+    from app.db.session import get_db
+
+    def override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app, base_url="https://testserver") as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
