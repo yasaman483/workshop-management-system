@@ -21,6 +21,9 @@ function errorMessage(status, body, path = '') {
     if (detail.includes('Fixed administrator')) return 'شمارهٔ مدیر پیش‌فرض قابل تغییر نیست.';
     if (status === 401) return 'دوباره وارد حساب شوید.';
   }
+  if (path.startsWith('/workshops') && !path.includes('/reviews') && !path.endsWith('/rating')) {
+    return 'دریافت یا ذخیرهٔ اطلاعات تعمیرگاه انجام نشد. دوباره تلاش کنید.';
+  }
   if (path.startsWith('/admin')) {
     const detail = String(body?.detail || '');
     if (status === 409) {
@@ -176,6 +179,7 @@ export const api = {
   adminEditUser: (id, body) => request(`/admin/users/${id}`, { method: 'PATCH', body, authenticated: true }),
   adminReports: (state, offset) => request(`/admin/review-reports?state=${state}&offset=${offset}&limit=21`, { authenticated: true }),
   resolveReport: (id, body) => request(`/admin/review-reports/${id}`, { method: 'PATCH', body, authenticated: true }),
+  workingHours: id => request(`/workshops/${id}/working-hours`),
   listVehicles: () => request('/vehicles', { authenticated: true }),
   createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
   updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),
@@ -184,7 +188,7 @@ export const api = {
   vehicleModels: brandId => request(`/vehicle-brands/${brandId}/models`, { authenticated: true }),
   vehicleAppointmentHistory: vehicleId => request(`/vehicles/${vehicleId}/appointment-history`, { authenticated: true }),
   listWorkshops: (filters = {}) => {
-    const params = new URLSearchParams({ limit: '100' });
+    const params = new URLSearchParams({ limit: String(filters.limit ?? 100), offset: String(filters.offset ?? 0) });
     if (filters.q?.trim()) params.set('q', filters.q.trim());
     if (filters.cityId) params.set('city_id', filters.cityId);
     if (filters.specialtyId) params.set('specialty_id', filters.specialtyId);

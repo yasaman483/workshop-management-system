@@ -1,14 +1,19 @@
-import { Brand, Icon } from './components.jsx';
+import { useState } from 'react';
+import WorkshopBrowser, { useWorkshopFilters, WorkshopFilters } from './WorkshopBrowser.jsx';
+import { Brand, Icon, Modal } from './components.jsx';
 import './dashboard.css';
 import './guest.css';
 
 export default function Guest({ navigate }) {
+  const filters = useWorkshopFilters();
+  const [browse, setBrowse] = useState('');
   const login = () => navigate('/login');
   const signup = () => navigate('/signup');
 
-  return <main className="phone dashboard customer guest" onClick={event => {
-    if (!event.target.closest('button, a, input')) login();
-  }}>
+  return <main className="phone dashboard customer guest">
+    {browse && <Modal title={'تعمیرگاه‌ها'} onClose={() => setBrowse('')}>
+      <WorkshopBrowser filters={filters} onBook={login} />
+    </Modal>}
     <header className="dashboard-header">
       <a className="brand" href="/" onClick={event => { event.preventDefault(); login(); }} aria-label="مکامن">
         <Brand />
@@ -16,14 +21,14 @@ export default function Guest({ navigate }) {
       <div className="dashboard-heading"><strong>به مکامن خوش آمدید</strong></div>
     </header>
     <div className="dashboard-content guest-content">
-      <section className="customer-discovery guest-hero" onClick={login}>
+      <section className="customer-discovery guest-hero">
         <h1 className="customer-intro">بهترین خدمات را برای خودروی خود پیدا کنید.</h1>
         <p className="desktop-intro">تعمیرگاه‌های اطراف را جستجو کنید و برای خودرویتان نوبت بگیرید.</p>
-        <div className="search-filters">
-          <button type="button" className="guest-filter" onClick={login}>جستجو یا انتخاب شهر <Icon name="chevron" /></button>
-          <button type="button" className="guest-filter" onClick={login}>جستجو یا انتخاب خدمت <Icon name="chevron" /></button>
+        <WorkshopFilters {...filters} />
+        {filters.error && <button className="text-button" onClick={filters.retry}>دریافت دوبارهٔ شهر و خدمت</button>}
+        <div className="guest-browse">
+          <button className="primary search-submit" onClick={() => setBrowse('all')}>جستجوی تعمیرگاه</button>
         </div>
-        <button className="primary search-submit" onClick={login}>جستجوی تعمیرگاه</button>
       </section>
       <section className="guest-shortcuts">
         <SectionHeading>دسترسی سریع</SectionHeading>
@@ -42,7 +47,7 @@ export default function Guest({ navigate }) {
     <nav className="bottom-nav" aria-label="منوی اصلی">
       <div className="sidebar-heading"><a className="brand" href="/" onClick={event => { event.preventDefault(); login(); }}><Brand /></a></div>
       <div className="nav-items">
-        {[["home", "home", "خانه"], ["search", "search", "جستجو"], ["appointments", "calendar", "نوبت‌ها"], ["profile", "user", "پروفایل"]].map(([key, icon, label]) => <button key={key} onClick={login}><Icon name={icon} /><span>{label}</span></button>)}
+        {[["home", "home", "خانه"], ["search", "search", "جستجو"], ["appointments", "calendar", "نوبت‌ها"], ["profile", "user", "پروفایل"]].map(([key, icon, label]) => <button key={key} onClick={key === 'search' ? () => setBrowse('all') : key === 'home' ? () => setBrowse('') : login}><Icon name={icon} /><span>{label}</span></button>)}
       </div>
       <div className="sidebar-account"><span className="icon-circle"><Icon name="user" /></span><strong>کاربر مهمان</strong><button onClick={signup}>ایجاد حساب کاربری</button></div>
     </nav>

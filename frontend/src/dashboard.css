@@ -206,6 +206,20 @@
 .review-report-form button { min-height: 34px; padding: 5px 12px; font-size: 11px; border-radius: 7px; }
 .review-label { display: block; margin-bottom: 6px; font-size: 14px; }
 .muted { color: #8a97a8; font-size: 12px; }
+
+.guest-browse { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:16px; }
+.guest .guest-browse button { margin:0; flex:1 1 130px; min-height:44px; font-size:clamp(11px,1vw,14px); padding:8px; border-radius:9px; }
+.guest-browse .secondary { min-height:50px; }
+.search-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.search-filters > * { min-width:0; }
+.workshop-browser { display:grid; gap:16px; overflow-wrap:anywhere; }
+.workshop-browser .panel-list, .workshop-result, .workshop-browser > * { min-width:0; }
+.workshop-result .vehicle-actions button { padding:8px 11px; font-size:12px; min-height:40px; }
+.workshop-public-info { margin-top:16px; border-top:1px solid #e4edf5; padding-top:14px; font-size:13px; }
+.workshop-public-info h4 { margin:16px 0 8px; }
+.working-hours { margin:0; padding:6px 12px; border-radius:12px; background:#f6f9fc; }
+.working-hours div { display:flex; justify-content:space-between; padding:6px 0; gap:8px; }
+.working-hours dd { margin:0; }
 .report-row { overflow-wrap:anywhere; }
 .report-row .form-stack, .admin-row .form-stack { margin-top:12px; }
 .review-card + .review-card { margin-top:12px; }
