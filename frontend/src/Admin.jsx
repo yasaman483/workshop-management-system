@@ -6,7 +6,7 @@ import { useSession } from './session.jsx';
 import { api } from './api.js';
 import './dashboard.css';
 
-const roleLabels = { CUSTOMER: 'مشتری', SHOP_MANAGER: 'مدیر تعمیرگاه', ADMIN: 'مدیر سامانه' };
+const roleLabels = { CUSTOMER: 'مالک خودرو', SHOP_MANAGER: 'مدیر تعمیرگاه', ADMIN: 'مدیر سامانه' };
 const vehicleTypeLabels = { CAR: 'سواری', SUV: 'شاسی‌بلند', PICKUP: 'وانت', VAN: 'ون', MOTORCYCLE: 'موتورسیکلت', TRUCK: 'کامیون' };
 const titles = {
   users: 'مدیریت کاربران',
@@ -120,7 +120,7 @@ function UsersPanel({ currentUserId }) {
       <div className="admin-filter-row">
         <select value={role} onChange={event => setRole(event.target.value)} aria-label="نقش کاربر">
           <option value="">همه نقش‌ها</option>
-          <option value="CUSTOMER">مشتری</option>
+          <option value="CUSTOMER">مالک خودرو</option>
           <option value="SHOP_MANAGER">مدیر تعمیرگاه</option>
           <option value="ADMIN">مدیر سامانه</option>
         </select>

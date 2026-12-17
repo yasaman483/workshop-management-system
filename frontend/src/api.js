@@ -65,7 +65,7 @@ function errorMessage(status, body, path = '') {
   if (path.startsWith('/notifications')) {
     const detail = String(body?.detail || '');
     if (status === 401) return 'برای مشاهدهٔ اعلان‌ها باید وارد حساب شوید.';
-    if (status === 403) return 'اعلان‌ها فقط برای حساب مشتری در دسترس است.';
+    if (status === 403) return 'دسترسی به این اعلان مجاز نیست.';
     if (status === 404) {
       if (detail.includes('Notification not found')) return 'این اعلان پیدا نشد یا به حساب شما تعلق ندارد.';
       return 'اعلان درخواستی پیدا نشد.';
@@ -77,7 +77,7 @@ function errorMessage(status, body, path = '') {
     const detail = String(body?.detail || '');
     if (status === 401) return 'برای ثبت یا مشاهدهٔ نظر باید وارد حساب شوید.';
     if (status === 403) {
-      if (detail.includes('not allowed')) return 'فقط مشتریِ همان نوبت می‌تواند برای این تعمیرگاه نظر ثبت کند.';
+      if (detail.includes('not allowed')) return 'اجازهٔ ثبت نظر برای این نوبت را ندارید.';
       return 'اجازهٔ ثبت یا گزارش این نظر را ندارید.';
     }
     if (status === 404) {

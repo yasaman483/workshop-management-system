@@ -810,7 +810,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
               <div className="manager-notifications-empty">
                 <NavIcon name="bell" />
                 <p>اعلان جدیدی ندارید.</p>
-                <p className="api-note">اعلان‌های نوبت (رزرو، لغو و تغییر زمان) برای مشتری ثبت می‌شوند؛ برای پیگیری از بخش «نوبت‌های رزروشده» و «نظرات مشتریان» استفاده کنید.</p>
+                <p className="api-note">اعلان‌های نوبت (رزرو، لغو و تغییر زمان) برای مالک خودرو ثبت می‌شوند؛ برای پیگیری از بخش «نوبت‌های رزروشده» و «نظرات مالکان خودرو» استفاده کنید.</p>
               </div>
             </section>
           )}
@@ -829,7 +829,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
             <b><NavIcon name="calendar" /></b>نوبت‌های رزروشده
           </a>
           <a className={activeSection === 'reviews' ? 'active' : ''} aria-current={activeSection === 'reviews' ? 'location' : undefined} href="#reviews">
-            <b><NavIcon name="star" /></b>نظرات مشتریان
+            <b><NavIcon name="star" /></b>نظرات مالکان خودرو
           </a>
           <a className={activeSection === 'register' ? 'active' : ''} aria-current={activeSection === 'register' ? 'location' : undefined} href="#register">
             <b><NavIcon name="plus" /></b>ثبت تعمیرگاه
@@ -880,7 +880,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
               <strong>{selected?.name ?? 'تعمیرگاه من'}</strong>
               <span className="completion-status"><i />{completion === 100 ? 'تکمیل شده' : 'در حال تکمیل'}</span>
             </div>
-            <p>با تکمیل مشخصات، تعمیرگاه شما برای مشتریان قابل نمایش خواهد بود.</p>
+            <p>با تکمیل مشخصات، تعمیرگاه شما برای مالکان خودرو قابل نمایش خواهد بود.</p>
             <progress max="100" value={completion} aria-label="درصد تکمیل اطلاعات تعمیرگاه" />
             <div className="completion-foot">
               <span>میزان تکمیل اطلاعات</span><b>{completion}٪</b>
@@ -1110,7 +1110,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
                   </div>
                   {(appointment.customer_note || appointment.shop_note) && (
                     <div className="appointment-notes">
-                      {appointment.customer_note && <p><b>یادداشت مشتری:</b> {appointment.customer_note}</p>}
+                      {appointment.customer_note && <p><b>یادداشت مالک خودرو:</b> {appointment.customer_note}</p>}
                       {appointment.shop_note && <p><b>یادداشت تعمیرگاه:</b> {appointment.shop_note}</p>}
                     </div>
                   )}
@@ -1123,7 +1123,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
         <section className="section" id="reviews">
           <div className="section-head">
             <div>
-              <h2>نظرات مشتریان</h2>
+              <h2>نظرات مالکان خودرو</h2>
               <p>امتیاز و نظرهای ثبت‌شده برای تعمیرگاه انتخاب‌شده.</p>
             </div>
             <div className="section-tools">
