@@ -22,6 +22,8 @@ function errorMessage(status, body, path = '') {
     if (status === 401) return 'دوباره وارد حساب شوید.';
   }
   if (path.startsWith('/workshops') && !path.includes('/reviews') && !path.endsWith('/rating')) {
+    if (detail === 'Capacity below booking count') return 'ظرفیت نمی‌تواند کمتر از تعداد رزروهای فعلی باشد.';
+    if (detail === 'Holiday controls this slot') return 'این بازه به دلیل تعطیلی مسدود است.';
     return 'دریافت یا ذخیرهٔ اطلاعات تعمیرگاه انجام نشد. دوباره تلاش کنید.';
   }
   if (path.startsWith('/admin')) {
@@ -181,6 +183,8 @@ export const api = {
   resolveReport: (id, body) => request(`/admin/review-reports/${id}`, { method: 'PATCH', body, authenticated: true }),
   workingHours: id => request(`/workshops/${id}/working-hours`),
   suggestions: params => request(`/workshops/suggestions?${params}`),
+  datedSlots: (id, date) => request(`/workshops/${id}/slots?slot_date=${date}`, { authenticated: true }),
+  editSlot: (id, slot, body) => request(`/workshops/${id}/slots/${slot}`, { method: 'PATCH', body, authenticated: true }),
   listVehicles: () => request('/vehicles', { authenticated: true }),
   createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
   updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),

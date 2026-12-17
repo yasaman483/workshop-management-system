@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from './api.js';
+import { addDateDays, formatJalaliDate, formatJalaliInput, gregorianToday, jalaliInput, parseJalaliDate } from './dates.js';
 
 export const WEEKDAYS = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -90,4 +92,66 @@ export function WeeklySchedule({ days, onSave }) {
     {error && <p className="error" role="alert">{error}</p>}
     <button className="primary" disabled={pending}>{pending ? 'در حال ذخیره…' : 'ذخیرهٔ برنامهٔ کاری'}</button>
   </form>;
+}
+
+function DatedSlot({ shopId, slot, onSaved }) {
+  const [capacity, setCapacity] = useState(slot.capacity);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const blocked = slot.status === 'BLOCKED';
+  const holiday = slot.blocked_reason === 'HOLIDAY';
+  async function change(values) {
+    setPending(true);
+    setMessage('');
+    try {
+      onSaved(await api.editSlot(shopId, slot.id, values));
+      setMessage('ذخیره شد.');
+    } catch (failure) { setMessage(failure.message); }
+    finally { setPending(false); }
+  }
+  return <form className="card dated-slot" onSubmit={event => { event.preventDefault(); change({ capacity: Number(capacity) }); }}>
+    <div><strong>{slot.start_time.slice(0, 5)} تا {slot.end_time.slice(0, 5)}</strong>
+      <span className={'status' + (blocked ? ' inactive' : '')}>{holiday ? 'تعطیل' : blocked ? 'مسدود' : 'باز'}</span></div>
+    <label>ظرفیت<input type="number" min="1" max="32767" value={capacity} required disabled={pending} onChange={event => setCapacity(event.target.value)} /></label>
+    <button className="secondary" disabled={pending || Number(capacity) === slot.capacity}>ذخیرهٔ ظرفیت</button>
+    <button type="button" className="quiet" disabled={pending || holiday} onClick={() => change({ status: blocked ? 'OPEN' : 'BLOCKED' })}>
+      {holiday ? 'تعطیلی تعمیرگاه' : blocked ? 'باز کردن بازه' : 'مسدود کردن'}
+    </button>
+    {message && <small role="status">{message}</small>}
+  </form>;
+}
+
+export function DatedSlots({ shopId, initialDate }) {
+  const [date, setDate] = useState(initialDate || gregorianToday());
+  const [input, setInput] = useState(formatJalaliInput(date));
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setError('');
+    setRows(null);
+    api.datedSlots(shopId, date).then(result => { if (current) setRows(result); })
+      .catch(failure => { if (current) setError(failure.message); });
+    return () => { current = false; };
+  }, [shopId, date, attempt]);
+  function select(value) {
+    if (!value) return setError('تاریخ شمسی را مانند ۱۴۰۵/۰۹/۲۲ وارد کنید.');
+    setInput(formatJalaliInput(value));
+    setDate(value);
+    setAttempt(n => n + 1);
+  }
+  return <div className="dated-slots">
+    <h2>بازه‌های {formatJalaliDate(date)}</h2>
+    <form className="date-nav" onSubmit={e => { e.preventDefault(); select(parseJalaliDate(input)); }}>
+      <button className="quiet" type="button" onClick={() => select(addDateDays(date, -1))}>روز قبل</button>
+      <input dir="ltr" aria-label="تاریخ شمسی بازه‌ها" inputMode="numeric" maxLength={10} value={input} onChange={e => setInput(jalaliInput(e.target.value))} />
+      <button className="secondary">نمایش</button>
+      <button className="quiet" type="button" onClick={() => select(addDateDays(date, 1))}>روز بعد</button>
+    </form>
+    {error ? <p className="error" role="alert">{error}</p> : !rows ? <p role="status">در حال دریافت بازه‌ها…</p> :
+      !rows.length ? <p className="api-note">برای این روز بازه‌ای ساخته نشده است.</p> :
+      rows.map(slot => <DatedSlot key={slot.id} shopId={shopId} slot={slot}
+        onSaved={updated => setRows(current => current?.map(row => row.id === updated.id ? updated : row) ?? null)} />)}
+  </div>;
 }

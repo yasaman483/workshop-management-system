@@ -326,6 +326,7 @@
     background:#fbfcfe; border:1px solid #dce5ef; border-radius:9px; font-weight:500;
   }
   .manager-section-picker { display:none; }
+  .booking-filters, .date-nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:18px; }
   .specialty-editor, .weekly-day, .dated-slot { padding:18px; }
   .specialty-editor, .week-editor, .week-editor fieldset, .dated-slots { display:grid; gap:16px; min-width:0; }
   .specialty-editor .primary, .week-editor .primary { justify-self:start; }
@@ -342,6 +343,12 @@
   .slot-line { margin-top:12px; border-top:1px solid var(--line); padding-top:12px; grid-template-columns:repeat(3,minmax(0,1fr)) auto; }
   .weekly-day .secondary { margin-top:12px; }
   .slot-line .remove-range { color:var(--red); }
+  .dated-slots { margin-top:26px; }
+  .dated-slot { grid-template-columns:minmax(0,2fr) minmax(84px,1fr) auto auto; }
+  .dated-slot div { display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-height:42px; }
+  .dated-slot small { grid-column:1/-1; }
+  .date-nav { margin:0; }
+  .date-nav input { text-align:center; width:145px; }
   .top-icon { position:relative; border-radius:50%; padding:0; }
   .top-icon svg { width:21px; height:21px; display:block; }
   .toast { max-width:min(360px,calc(100vw - 48px)); }
@@ -356,6 +363,8 @@
     .week-editor h2, .dated-slots h2, .section > h2 { font-size:16px; }
     .weekly-day, .dated-slot, .specialty-editor { padding:12px; min-width:0; }
     .weekly-day label, .dated-slot label, .week-editor > p:not(.error) { font-size:11px; }
+    .booking-filters, .date-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .date-nav input { width:100%; }
     .dated-slots button, .booking-filters button, .weekly-day button { font-size:11px; padding:6px; }
   }
 }

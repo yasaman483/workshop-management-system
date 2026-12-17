@@ -25,7 +25,7 @@ import { plateLabel } from './vehicles.js'
 import { jalaliInput, parseJalaliDate } from './dates.js'
 import './App.css'
 
-import { WeeklySchedule, WEEKDAYS } from './ManagerSchedule.jsx'
+import { DatedSlots, WeeklySchedule, WEEKDAYS } from './ManagerSchedule.jsx'
 
 interface FormState {
   name: string
@@ -300,6 +300,8 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [scheduleError, setScheduleError] = useState('')
   const [scheduleAttempt, setScheduleAttempt] = useState(0)
   const [scheduleShopId, setScheduleShopId] = useState<number | null>(null)
+  const [generated, setGenerated] = useState<{ date: string; count: number; revision: number } | null>(null)
+  const [generating, setGenerating] = useState(false)
   const [days, setDays] = useState<WorkingDay[]>([])
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
@@ -436,6 +438,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
     setHolidays([])
     setScheduleError('')
     setScheduleShopId(null)
+    setGenerated(null)
     setFromDate('')
     setToDate('')
     setHolidayFrom('')
@@ -622,10 +625,15 @@ function App({ embedded = false }: { embedded?: boolean }) {
     const to = parseJalaliDate(toDate)
     if (!selectedId || !from || !to) return notify('تاریخ شروع و پایان را به شمسی و با قالب ۱۴۰۵/۰۹/۱۶ وارد کنید.', true)
     if (to < from) return notify('تاریخ پایان باید بعد از تاریخ شروع باشد.', true)
+    if (generating) return
+    setGenerating(true)
     await run(async () => {
       const result = await api.generateSlots(selectedId, from, to)
+      if (currentShop.current !== selectedId) return
+      setGenerated(previous => ({ date: from, count: result.created_count, revision: (previous?.revision || 0) + 1 }))
       notify(`${result.created_count} نوبت ایجاد شد.`)
     })
+    setGenerating(false)
   }
 
   async function addHoliday() {
@@ -1343,14 +1351,13 @@ function App({ embedded = false }: { embedded?: boolean }) {
                 onChange={(e) => setToDate(jalaliInput(e.target.value))}
               />
             </div>
-            <button className="primary" type="button" onClick={() => void generate()}>
+            <button className="primary" type="button" disabled={generating} onClick={() => void generate()}>
               ساخت نوبت‌ها
             </button>
-            <div className="range-result">
-              <strong>۰</strong>
-              <span>پس از ساخت نوبت‌ها، تعداد آن‌ها در پیام نمایش داده می‌شود.</span>
-            </div>
+            {generated && <div className="range-result"><strong>{generated.count}</strong> نوبت جدید</div>}
           </div>
+          {selectedId && <DatedSlots key={String(selectedId) + ':' + (generated?.revision ?? 0)}
+            shopId={selectedId} initialDate={generated?.date} />}
         </section>
 
         <section className="section" id="holidays">
