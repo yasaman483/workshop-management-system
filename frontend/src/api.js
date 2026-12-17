@@ -24,6 +24,7 @@ function errorMessage(status, body, path = '') {
   if (path.startsWith('/admin')) {
     const detail = String(body?.detail || '');
     if (status === 409) {
+      if (detail.includes('Report already resolved')) return 'این گزارش قبلاً بررسی شده است. فهرست را به‌روز کنید.';
       if (detail.includes('Phone number is already registered')) return 'این شماره تلفن قبلاً ثبت شده است.';
       if (detail.includes('own account')) return 'نمی‌توانید حساب خودتان را غیرفعال کنید.';
       if (detail.includes('built-in admin')) return 'حساب مدیر پیش‌فرض سامانه قابل غیرفعال‌سازی نیست.';
@@ -173,6 +174,8 @@ export const api = {
     return api.me();
   },
   adminEditUser: (id, body) => request(`/admin/users/${id}`, { method: 'PATCH', body, authenticated: true }),
+  adminReports: (state, offset) => request(`/admin/review-reports?state=${state}&offset=${offset}&limit=21`, { authenticated: true }),
+  resolveReport: (id, body) => request(`/admin/review-reports/${id}`, { method: 'PATCH', body, authenticated: true }),
   listVehicles: () => request('/vehicles', { authenticated: true }),
   createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
   updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),

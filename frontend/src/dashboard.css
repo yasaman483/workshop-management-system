@@ -206,5 +206,7 @@
 .review-report-form button { min-height: 34px; padding: 5px 12px; font-size: 11px; border-radius: 7px; }
 .review-label { display: block; margin-bottom: 6px; font-size: 14px; }
 .muted { color: #8a97a8; font-size: 12px; }
-
+.report-row { overflow-wrap:anywhere; }
+.report-row .form-stack, .admin-row .form-stack { margin-top:12px; }
+.review-card + .review-card { margin-top:12px; }
 .account-form, .account-names, .admin-row .form-stack { min-width:0; }
