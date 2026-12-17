@@ -60,7 +60,6 @@ export default function Customer() {
   const [workshopAttempt, setWorkshopAttempt] = useState(0);
   const [selectedWorkshopId, setSelectedWorkshopId] = useState('');
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
-  const [selectedDate, setSelectedDate] = useState('');
   const [dateInput, setDateInput] = useState('');
   const [calendarSlots, setCalendarSlots] = useState([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -75,8 +74,14 @@ export default function Customer() {
   const [reviewNotice, setReviewNotice] = useState('');
   const notifications = useNotifications(modal === null || modal === 'notifications');
   const next = [...appointments].filter(item => item.status === 'BOOKED' && item.slot_date && isFutureSlot(item)).sort((a, b) => `${a.slot_date}${a.start_time}`.localeCompare(`${b.slot_date}${b.start_time}`))[0];
-  const displaySlots = availableSlots.filter(isFutureSlot);
+  const parsedDate = dateInput.length === 10 ? parseJalaliDate(dateInput) : '';
+  const dateError = parsedDate && parsedDate < today()
+    ? 'تاریخ گذشته قابل انتخاب نیست. امروز یا یکی از روزهای آینده را انتخاب کنید.'
+    : dateInput.length === 10 && !parsedDate ? 'تاریخ شمسی معتبر وارد کنید.' : '';
+  const selectedDate = dateError ? '' : parsedDate;
+  const displaySlots = availableSlots.filter(slot => slot.slot_date === selectedDate && isFutureSlot(slot));
   const futureSlots = displaySlots.filter(slot => slot.availability === 'OPEN');
+  const selectedSlot = futureSlots.find(slot => String(slot.slot_id) === selectedSlotId);
   const futureCalendarSlots = calendarSlots.filter(isFutureSlot);
   const availableDates = [...new Set(futureCalendarSlots.filter(slot => slot.availability === 'OPEN').map(slot => slot.slot_date))].sort();
 
@@ -144,9 +149,15 @@ export default function Customer() {
   }, [modal, selectedWorkshopId, availabilityAttempt]);
 
   useEffect(() => {
-    if (modal !== 'book' || !selectedWorkshopId || !selectedDate) { setAvailableSlots([]); setSelectedSlotId(''); return; }
-    if (calendarLoading) { setAvailableSlots([]); setSelectedSlotId(''); return; }
+    if (modal !== 'book' || !selectedWorkshopId || !selectedDate || selectedDate < today() || calendarLoading) {
+      setAvailableSlots([]);
+      setSelectedSlotId('');
+      setSlotsLoading(false);
+      setSlotsError('');
+      return;
+    }
     if (availabilityRange.from && selectedDate >= availabilityRange.from && selectedDate <= availabilityRange.to) {
+      setSlotsLoading(false);
       setAvailableSlots(calendarSlots.filter(slot => slot.slot_date === selectedDate));
       setSlotsError('');
       setSelectedSlotId('');
@@ -167,7 +178,7 @@ export default function Customer() {
   function action(id, search = '') {
     if (id === 'home') { setModal(null); return; }
     if (id === 'search') setQuery(search);
-    if (id === 'book') { setBookingError(''); setReschedulingId(null); setSelectedDate(''); setDateInput(''); setSelectedSlotId(''); }
+    if (id === 'book') { setReschedulingId(null); selectDate(''); }
     if (id === 'appointments') reloadAppointments();
     setModal(id);
   }
@@ -210,17 +221,18 @@ export default function Customer() {
     setReschedulingId(item.id);
     setSelectedWorkshopId(String(item.shop_id));
     setSelectedVehicleId(String(item.vehicle_id));
-    setSelectedDate('');
-    setDateInput('');
-    setSelectedSlotId('');
-    setBookingError('');
+    selectDate('');
     setModal('book');
   }
 
   function book(event) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    if (!selectedSlotId) { setBookingError('یک زمانِ در دسترس انتخاب کنید.'); return; }
+    if (!selectedSlot || !isFutureSlot(selectedSlot)) {
+      setSelectedSlotId('');
+      setBookingError('یک زمان آزاد انتخاب کنید که هنوز شروع نشده باشد.');
+      return;
+    }
     setSavingBooking(true);
     setBookingError('');
     const operation = reschedulingId
@@ -240,10 +252,9 @@ export default function Customer() {
     }).finally(() => setSavingBooking(false));
   }
 
-  function updateManualDate(value) {
-    const formatted = jalaliInput(value);
-    setDateInput(formatted);
-    setSelectedDate(formatted.length === 10 ? parseJalaliDate(formatted) : '');
+  function selectDate(value) {
+    setDateInput(value);
+    setBookingError('');
     setSelectedSlotId('');
   }
 
@@ -273,7 +284,7 @@ export default function Customer() {
       {['search', 'suggest'].includes(modal) && <WorkshopBrowser filters={filters} initialQuery={query} suggestions={modal === 'suggest'}
         onBook={shop => { setChosenShop(shop); setSelectedWorkshopId(String(shop.id)); action('book'); }} />}
       {modal === 'book' && <form className="form-stack" onSubmit={book}>
-        <label>تعمیرگاه<SelectField label="تعمیرگاه" value={selectedWorkshopId} onChange={event => { setSelectedWorkshopId(event.target.value); setSelectedDate(''); setDateInput(''); setSelectedSlotId(''); setAvailableSlots([]); }} required><option value="">انتخاب تعمیرگاه</option>{workshops.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>
+        <label>تعمیرگاه<SelectField label="تعمیرگاه" value={selectedWorkshopId} onChange={event => { setSelectedWorkshopId(event.target.value); selectDate(''); setAvailableSlots([]); }} required><option value="">انتخاب تعمیرگاه</option>{workshops.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>
         {workshopsLoading && <p role="status">در حال دریافت تعمیرگاه‌ها…</p>}
         {workshopsError && <div className="vehicle-error"><p className="error" role="alert">{workshopsError}</p><button type="button" className="secondary" onClick={() => setWorkshopAttempt(value => value + 1)}>دریافت دوبارهٔ تعمیرگاه‌ها</button></div>}
         {!workshopsLoading && !workshopsError && !workshops.length && <p className="muted" role="status">تعمیرگاه فعالی برای رزرو پیدا نشد.</p>}
@@ -291,13 +302,13 @@ export default function Customer() {
           {!calendarLoading && !calendarError && selectedWorkshopId && !futureCalendarSlots.length && <p className="muted" role="status">برای این تعمیرگاه نوبت آزادی در بازهٔ آینده ثبت نشده است.</p>}
           {!calendarLoading && !calendarError && futureCalendarSlots.length > 0 && !availableDates.length && <p className="muted" role="status">همهٔ نوبت‌های تاریخ‌دار این تعمیرگاه رزرو شده‌اند.</p>}
           {!calendarLoading && !calendarError && availableDates.length > 0 && <div className="booking-date-grid" role="group" aria-label="تاریخ‌های دارای زمان آزاد">
-            {availableDates.map(date => <button type="button" key={date} className={`booking-date${selectedDate === date ? ' is-selected' : ''}`} aria-pressed={selectedDate === date} onClick={() => { setSelectedDate(date); setDateInput(formatJalaliInput(date)); setSelectedSlotId(''); }}>{formatJalaliDate(date)}</button>)}
+            {availableDates.map(date => <button type="button" key={date} className={`booking-date${selectedDate === date ? ' is-selected' : ''}`} aria-pressed={selectedDate === date} onClick={() => selectDate(formatJalaliInput(date))}>{formatJalaliDate(date)}</button>)}
           </div>}
         </div>
-        <label>یا تاریخ دلخواه را وارد کنید<input type="text" name="date" inputMode="numeric" autoComplete="off" placeholder="۱۴۰۵/۰۹/۱۶" value={dateInput} onChange={event => updateManualDate(event.target.value)} required /></label>
+        <label>یا تاریخ دلخواه را وارد کنید<input type="text" name="date" inputMode="numeric" autoComplete="off" placeholder={formatJalaliInput(today())} value={dateInput} onChange={event => selectDate(jalaliInput(event.target.value))} aria-invalid={Boolean(dateError)} aria-describedby={dateError ? 'booking-date-error' : undefined} required /></label>
         <div className="booking-times">
+          {dateError && <p className="error" id="booking-date-error" role="alert">{dateError}</p>}
           {selectedDate && <p className="muted">زمان‌های {formatJalaliDate(selectedDate)}</p>}
-          {selectedDate && selectedDate < today() && <p className="error" role="alert">تاریخ باید امروز یا بعد از آن باشد.</p>}
           {calendarLoading && <p role="status">در حال دریافت زمان‌ها…</p>}
           {calendarError && !slotsError && <p className="error" role="alert">{calendarError}</p>}
           {slotsLoading && <p role="status">در حال دریافت زمان‌ها…</p>}
@@ -317,7 +328,7 @@ export default function Customer() {
         </div>
         {!reschedulingId && <label>یادداشت برای تعمیرگاه<input name="customer_note" maxLength={2000} placeholder="اختیاری" /></label>}
         {bookingError && <p className="error" role="alert">{bookingError}</p>}
-        <button className="primary" disabled={savingBooking || carsLoading || !!carsError || !cars.length || workshopsLoading || !!workshopsError || !workshops.length || slotsLoading || !selectedSlotId}>{savingBooking ? 'در حال ثبت…' : reschedulingId ? 'ثبت زمان جدید' : 'ثبت نوبت'}</button>
+        <button className="primary" disabled={savingBooking || carsLoading || !!carsError || !cars.length || workshopsLoading || !!workshopsError || !workshops.length || calendarLoading || slotsLoading || !selectedSlot}>{savingBooking ? 'در حال ثبت…' : reschedulingId ? 'ثبت زمان جدید' : 'ثبت نوبت'}</button>
       </form>}
       {modal === 'cars' && <Vehicles cars={cars} loading={carsLoading} error={carsError} onRetry={() => setCarsAttempt(value => value + 1)} onChange={setCars} />}
       {modal === 'appointments' && <>
