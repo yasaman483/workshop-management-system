@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Dashboard, Empty, Icon, Modal, QuickAction, SectionTitle } from './components.jsx';
 import { AccountPanel } from './panels.jsx';
 import { api } from './api.js';
-import { addDateDays, formatJalaliDate, formatJalaliInput, gregorianToday, parseJalaliDate } from './dates.js';
-import SearchPicker from './SearchPicker.jsx';
+import { addDateDays, formatJalaliDate, formatJalaliInput, gregorianToday, isFutureSlot, jalaliInput, parseJalaliDate } from './dates.js';
+import WorkshopBrowser, { WorkshopFilters, useWorkshopFilters } from './WorkshopBrowser.jsx';
+import { plateLabel } from './vehicles.js';
 import Vehicles from './Vehicles.jsx';
 import Notifications, { useNotifications } from './notifications.jsx';
-import WorkshopReviews, { ReviewForm } from './reviews.jsx';
+import { ReviewForm } from './reviews.jsx';
 import './dashboard.css';
 
 export const services = ['سرویس دوره‌ای', 'تعویض روغن', 'تعمیر موتور', 'برق خودرو'];
@@ -23,18 +24,12 @@ function appointmentTime(item) {
   return `${formatJalaliDate(item.slot_date)}، ${item.start_time.slice(0, 5)}`;
 }
 
-function isFutureSlot(slot) {
-  if (slot.slot_date !== today()) return slot.slot_date > today();
-  const nowInTehran = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
-  return slot.start_time.slice(0, 5) > nowInTehran;
-}
-
 export function Appointments({ appointments, onCancel, onReschedule, onRetry, onReview, loading = false, error = '', cancelingId = null }) {
   if (loading) return <p role="status">در حال دریافت نوبت‌ها…</p>;
   if (error) return <div className="vehicle-error"><p className="error" role="alert">{error}</p><button className="secondary" onClick={onRetry}>دریافت دوبارهٔ نوبت‌ها</button></div>;
   return appointments.length ? <div className="panel-list">{appointments.map(item => <article key={item.id} className="panel-item">
     <h3>{item.shop_name || `تعمیرگاه ${item.shop_id}`}</h3>
-    <p>{item.vehicle ? `${item.vehicle.brand_name} ${item.vehicle.model_name} · ${item.vehicle.plate_number}` : `خودرو ${item.vehicle_id}`}</p>
+    <p>{item.vehicle ? `${item.vehicle.brand_name} ${item.vehicle.model_name} · ${plateLabel(item.vehicle.plate_number)}` : `خودرو ${item.vehicle_id}`}</p>
     {item.slot_date && <p><time dateTime={`${item.slot_date}T${item.start_time}`}>{appointmentTime(item)} تا {item.end_time?.slice(0, 5)}</time></p>}
     {item.customer_note && <p>{item.customer_note}</p>}
     <span className="tag">{appointmentStatus[item.status] || item.status}</span>
@@ -45,18 +40,9 @@ export function Appointments({ appointments, onCancel, onReschedule, onRetry, on
 
 export default function Customer() {
   const [modal, setModal] = useState(null);
-  const [city, setCity] = useState('');
-  const [service, setService] = useState('');
+  const filters = useWorkshopFilters();
   const [query, setQuery] = useState('');
-  const [cities, setCities] = useState([]);
-  const [specialties, setSpecialties] = useState([]);
-  const [referenceLoading, setReferenceLoading] = useState(true);
-  const [referenceError, setReferenceError] = useState('');
-  const [referenceAttempt, setReferenceAttempt] = useState(0);
-  const [searchWorkshops, setSearchWorkshops] = useState([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState('');
-  const [searchAttempt, setSearchAttempt] = useState(0);
+  const [chosenShop, setChosenShop] = useState(null);
   const [cars, setCars] = useState([]);
   const [carsLoading, setCarsLoading] = useState(true);
   const [carsError, setCarsError] = useState('');
@@ -74,7 +60,6 @@ export default function Customer() {
   const [workshopAttempt, setWorkshopAttempt] = useState(0);
   const [selectedWorkshopId, setSelectedWorkshopId] = useState('');
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
-  const [selectedDate, setSelectedDate] = useState('');
   const [dateInput, setDateInput] = useState('');
   const [calendarSlots, setCalendarSlots] = useState([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -87,28 +72,18 @@ export default function Customer() {
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [reviewTarget, setReviewTarget] = useState(null);
   const [reviewNotice, setReviewNotice] = useState('');
-  const [reviewsWorkshopId, setReviewsWorkshopId] = useState(null);
   const notifications = useNotifications(modal === null || modal === 'notifications');
-  const cityOptions = cities.map(item => ({ value: String(item.id), label: item.name }));
-  const specialtyOptions = specialties.map(item => ({ value: String(item.id), label: item.name }));
   const next = [...appointments].filter(item => item.status === 'BOOKED' && item.slot_date && isFutureSlot(item)).sort((a, b) => `${a.slot_date}${a.start_time}`.localeCompare(`${b.slot_date}${b.start_time}`))[0];
-  const displaySlots = availableSlots.filter(isFutureSlot);
+  const parsedDate = dateInput.length === 10 ? parseJalaliDate(dateInput) : '';
+  const dateError = parsedDate && parsedDate < today()
+    ? 'تاریخ گذشته قابل انتخاب نیست. امروز یا یکی از روزهای آینده را انتخاب کنید.'
+    : dateInput.length === 10 && !parsedDate ? 'تاریخ شمسی معتبر وارد کنید.' : '';
+  const selectedDate = dateError ? '' : parsedDate;
+  const displaySlots = availableSlots.filter(slot => slot.slot_date === selectedDate && isFutureSlot(slot));
   const futureSlots = displaySlots.filter(slot => slot.availability === 'OPEN');
+  const selectedSlot = futureSlots.find(slot => String(slot.slot_id) === selectedSlotId);
   const futureCalendarSlots = calendarSlots.filter(isFutureSlot);
   const availableDates = [...new Set(futureCalendarSlots.filter(slot => slot.availability === 'OPEN').map(slot => slot.slot_date))].sort();
-
-  useEffect(() => {
-    let current = true;
-    setReferenceLoading(true);
-    setReferenceError('');
-    Promise.all([api.listWorkshopCities(), api.listWorkshopSpecialties()])
-      .then(([cityItems, specialtyItems]) => {
-        if (current) { setCities(cityItems); setSpecialties(specialtyItems); }
-      })
-      .catch(failure => { if (current) setReferenceError(failure.message); })
-      .finally(() => { if (current) setReferenceLoading(false); });
-    return () => { current = false; };
-  }, [referenceAttempt]);
 
   useEffect(() => {
     let current = true;
@@ -145,23 +120,11 @@ export default function Customer() {
     setWorkshopsLoading(true);
     setWorkshopsError('');
     api.listWorkshops()
-      .then(items => { if (current) { setWorkshops(items); if (!selectedWorkshopId && items.length) setSelectedWorkshopId(String(items[0].id)); } })
+      .then(items => { if (current) { setWorkshops(chosenShop && !items.some(shop => shop.id === chosenShop.id) ? [chosenShop, ...items] : items); if (!selectedWorkshopId && items.length) setSelectedWorkshopId(String(items[0].id)); } })
       .catch(failure => { if (current) { setWorkshops([]); setWorkshopsError(failure.message); } })
       .finally(() => { if (current) setWorkshopsLoading(false); });
     return () => { current = false; };
   }, [modal, workshopAttempt]);
-
-  useEffect(() => {
-    if (modal !== 'search') return;
-    let current = true;
-    setSearchLoading(true);
-    setSearchError('');
-    api.listWorkshops({ q: query, cityId: city, specialtyId: service })
-      .then(items => { if (current) setSearchWorkshops(items); })
-      .catch(failure => { if (current) { setSearchWorkshops([]); setSearchError(failure.message); } })
-      .finally(() => { if (current) setSearchLoading(false); });
-    return () => { current = false; };
-  }, [modal, query, city, service, searchAttempt]);
 
   useEffect(() => {
     if (modal !== 'book' || !selectedWorkshopId) {
@@ -186,9 +149,15 @@ export default function Customer() {
   }, [modal, selectedWorkshopId, availabilityAttempt]);
 
   useEffect(() => {
-    if (modal !== 'book' || !selectedWorkshopId || !selectedDate) { setAvailableSlots([]); setSelectedSlotId(''); return; }
-    if (calendarLoading) { setAvailableSlots([]); setSelectedSlotId(''); return; }
+    if (modal !== 'book' || !selectedWorkshopId || !selectedDate || selectedDate < today() || calendarLoading) {
+      setAvailableSlots([]);
+      setSelectedSlotId('');
+      setSlotsLoading(false);
+      setSlotsError('');
+      return;
+    }
     if (availabilityRange.from && selectedDate >= availabilityRange.from && selectedDate <= availabilityRange.to) {
+      setSlotsLoading(false);
       setAvailableSlots(calendarSlots.filter(slot => slot.slot_date === selectedDate));
       setSlotsError('');
       setSelectedSlotId('');
@@ -209,8 +178,8 @@ export default function Customer() {
   function action(id, search = '') {
     if (id === 'home') { setModal(null); return; }
     if (id === 'search') setQuery(search);
-    if (id === 'book') { setBookingError(''); setReschedulingId(null); setSelectedDate(''); setDateInput(''); setSelectedSlotId(''); }
-    if (id === 'notifications') notifications.loadList();
+    if (id === 'book') { setReschedulingId(null); selectDate(''); }
+    if (id === 'appointments') reloadAppointments();
     setModal(id);
   }
 
@@ -225,11 +194,6 @@ export default function Customer() {
     setReviewNotice('نظر شما با موفقیت ثبت شد؛ ممنون از بازخورد شما!');
     setReviewTarget(null);
     setModal('appointments');
-  }
-
-  function openReviews(workshopId) {
-    setReviewsWorkshopId(workshopId);
-    setModal('reviews');
   }
 
   async function reloadAppointments() {
@@ -257,17 +221,18 @@ export default function Customer() {
     setReschedulingId(item.id);
     setSelectedWorkshopId(String(item.shop_id));
     setSelectedVehicleId(String(item.vehicle_id));
-    setSelectedDate('');
-    setDateInput('');
-    setSelectedSlotId('');
-    setBookingError('');
+    selectDate('');
     setModal('book');
   }
 
   function book(event) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    if (!selectedSlotId) { setBookingError('یک زمانِ در دسترس انتخاب کنید.'); return; }
+    if (!selectedSlot || !isFutureSlot(selectedSlot)) {
+      setSelectedSlotId('');
+      setBookingError('یک زمان آزاد انتخاب کنید که هنوز شروع نشده باشد.');
+      return;
+    }
     setSavingBooking(true);
     setBookingError('');
     const operation = reschedulingId
@@ -287,26 +252,21 @@ export default function Customer() {
     }).finally(() => setSavingBooking(false));
   }
 
-  function updateManualDate(value) {
-    const digits = value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[^\d]/g, '').slice(0, 8);
-    const formatted = digits.length > 4 ? `${digits.slice(0, 4)}/${digits.slice(4, 6)}${digits.length > 6 ? `/${digits.slice(6)}` : ''}` : digits;
-    setDateInput(formatted);
-    if (digits.length !== 8) { setSelectedDate(''); setSelectedSlotId(''); return; }
-    const isoDate = parseJalaliDate(`${digits.slice(0, 4)}/${digits.slice(4, 6)}/${digits.slice(6)}`);
-    setSelectedDate(isoDate);
+  function selectDate(value) {
+    setDateInput(value);
+    setBookingError('');
     setSelectedSlotId('');
   }
 
-  const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل', review: 'ثبت نظر و امتیاز', reviews: 'نظرات تعمیرگاه' };
+  const titles = { search: 'جستجوی تعمیرگاه', book: 'رزرو نوبت', cars: 'خودروهای من', appointments: 'نوبت‌های من', history: 'سوابق خدمات', notifications: 'اعلان‌ها', profile: 'پروفایل', review: 'ثبت نظر و امتیاز', suggest: 'تعمیرگاه‌های پیشنهادی' };
   return <Dashboard role="customer" active={['search', 'appointments', 'profile'].includes(modal) ? modal : 'home'} onAction={action} unreadCount={notifications.unreadCount}>
     <div className="customer">
       <section className="customer-discovery">
       <h1 className="customer-intro">بهترین خدمات را برای خودروی خود پیدا کنید.</h1>
       <p className="desktop-intro">تعمیرگاه مورد نظر را پیدا کنید و برای مراقبت از خودروی خود برنامه بریزید.</p>
       <form onSubmit={event => { event.preventDefault(); action('search'); }}>
-        <div className="search-filters"><div className="select-field"><SearchPicker id="customer-city" label="شهر" options={cityOptions} value={city} onChange={setCity} placeholder={referenceLoading ? 'در حال دریافت شهرها…' : 'جستجو یا انتخاب شهر'} disabled={referenceLoading || !!referenceError} /></div><div className="select-field"><SearchPicker id="customer-specialty" label="خدمات" options={specialtyOptions} value={service} onChange={setService} placeholder={referenceLoading ? 'در حال دریافت خدمات…' : 'جستجو یا انتخاب خدمت'} disabled={referenceLoading || !!referenceError} /></div></div>
-        {referenceLoading && <p role="status">در حال دریافت شهرها و تخصص‌ها…</p>}
-        {referenceError && <div className="vehicle-error"><p className="error" role="alert">{referenceError}</p><button type="button" className="secondary" onClick={() => setReferenceAttempt(value => value + 1)}>دریافت دوبارهٔ شهرها و تخصص‌ها</button></div>}
+        <WorkshopFilters {...filters} />
+        {filters.error && <button className="text-button" type="button" onClick={filters.retry}>دریافت دوبارهٔ شهرها و تخصص‌ها</button>}
         <button className="primary search-submit" type="submit">جستجوی تعمیرگاه</button>
       </form>
       </section>
@@ -317,31 +277,19 @@ export default function Customer() {
       <SectionTitle>نوبت‌های پیش رو</SectionTitle>
       <article className="card appointment-preview"><div className="appointment-top"><h3>{next ? next.shop_name : appointmentsLoading ? 'در حال دریافت نوبت‌ها…' : 'هنوز نوبتی ثبت نکرده‌اید'}</h3><span className="tag">{next ? 'ثبت‌شده' : 'بدون نوبت'}</span></div><div className="appointment-bottom"><p>{next ? `${appointmentTime(next)} · ${next.vehicle?.brand_name || ''} ${next.vehicle?.model_name || ''}` : 'برای بررسی اولیه خودرو نوبت بگیرید.'}</p><button className="text-button" onClick={() => action(next ? 'appointments' : 'book')}>{next ? 'مشاهده نوبت' : 'رزرو نوبت'}</button></div></article>
       <SectionTitle>تعمیرگاه‌های پیشنهادی</SectionTitle>
-      <article className="card recommendation"><div className="recommendation-art"><Icon name="wrench" /></div><div className="recommendation-copy"><h3>تعمیرگاه‌های نزدیک شما</h3><p>جستجو بر اساس شهر و نوع خدمت</p><button className="primary" onClick={() => action('search')}>مشاهده و رزرو</button></div></article>
+      <article className="card recommendation"><div className="recommendation-art"><Icon name="wrench" /></div><div className="recommendation-copy"><h3>تعمیرگاه‌های پیشنهادی</h3><p>بر اساس فاصله یا ظرفیت آزاد</p><button className="primary" onClick={() => action('suggest')}>مشاهده و رزرو</button></div></article>
       </section></div>
     </div>
     {modal && <Modal title={titles[modal]} onClose={() => setModal(null)} className={modal === 'cars' ? 'vehicles-modal' : ''}>
-      {modal === 'search' && <>
-        <form className="form-stack" onSubmit={event => event.preventDefault()}><label>نام تعمیرگاه<input value={query} onChange={event => setQuery(event.target.value)} placeholder="جستجو..." /></label></form>
-        {searchLoading && <p role="status">در حال جستجوی تعمیرگاه‌ها…</p>}
-        {searchError && <div className="vehicle-error"><p className="error" role="alert">{searchError}</p><button className="secondary" onClick={() => setSearchAttempt(value => value + 1)}>جستجوی دوباره</button></div>}
-        {!searchLoading && !searchError && (searchWorkshops.length ? <div className="panel-list">{searchWorkshops.map(item => <article className="panel-item" key={item.id}>
-          <h3>{item.name}</h3>
-          <p>{cities.find(cityItem => cityItem.id === item.city_id)?.name || ''} · {item.address}</p>
-          <p>{specialties.filter(specialtyItem => item.specialty_ids.includes(specialtyItem.id)).map(specialtyItem => specialtyItem.name).join('، ')}</p>
-          <p className="vehicle-actions">
-            <button className="primary" onClick={() => { setSelectedWorkshopId(String(item.id)); action('book'); }}>رزرو نوبت</button>
-            <button className="secondary" onClick={() => openReviews(item.id)}>نظرات و امتیاز</button>
-          </p>
-        </article>)}</div> : <Empty icon="search">تعمیرگاهی با این مشخصات پیدا نشد.</Empty>)}
-      </>}
+      {['search', 'suggest'].includes(modal) && <WorkshopBrowser filters={filters} initialQuery={query} suggestions={modal === 'suggest'}
+        onBook={shop => { setChosenShop(shop); setSelectedWorkshopId(String(shop.id)); action('book'); }} />}
       {modal === 'book' && <form className="form-stack" onSubmit={book}>
-        <label>تعمیرگاه<SelectField label="تعمیرگاه" value={selectedWorkshopId} onChange={event => { setSelectedWorkshopId(event.target.value); setSelectedDate(''); setDateInput(''); setSelectedSlotId(''); setAvailableSlots([]); }} required><option value="">انتخاب تعمیرگاه</option>{workshops.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>
+        <label>تعمیرگاه<SelectField label="تعمیرگاه" value={selectedWorkshopId} onChange={event => { setSelectedWorkshopId(event.target.value); selectDate(''); setAvailableSlots([]); }} required><option value="">انتخاب تعمیرگاه</option>{workshops.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>
         {workshopsLoading && <p role="status">در حال دریافت تعمیرگاه‌ها…</p>}
         {workshopsError && <div className="vehicle-error"><p className="error" role="alert">{workshopsError}</p><button type="button" className="secondary" onClick={() => setWorkshopAttempt(value => value + 1)}>دریافت دوبارهٔ تعمیرگاه‌ها</button></div>}
         {!workshopsLoading && !workshopsError && !workshops.length && <p className="muted" role="status">تعمیرگاه فعالی برای رزرو پیدا نشد.</p>}
         <label>خودرو<SelectField name="vehicle_id" label="خودرو" value={selectedVehicleId} onChange={event => setSelectedVehicleId(event.target.value)} required disabled={!!reschedulingId}>
-          <option value="">انتخاب خودرو</option>{cars.map(car => <option key={car.id} value={car.id}>{car.brand_name} {car.model_name} — {car.plate_number}</option>)}
+          <option value="">انتخاب خودرو</option>{cars.map(car => <option key={car.id} value={car.id}>{car.brand_name} {car.model_name} — {plateLabel(car.plate_number)}</option>)}
         </SelectField></label>
         {carsLoading && <p role="status">در حال دریافت خودروها…</p>}
         {carsError && <div className="vehicle-error"><p className="error" role="alert">{carsError}</p><button type="button" className="secondary" onClick={() => setCarsAttempt(value => value + 1)}>دریافت دوبارهٔ خودروها</button></div>}
@@ -354,13 +302,13 @@ export default function Customer() {
           {!calendarLoading && !calendarError && selectedWorkshopId && !futureCalendarSlots.length && <p className="muted" role="status">برای این تعمیرگاه نوبت آزادی در بازهٔ آینده ثبت نشده است.</p>}
           {!calendarLoading && !calendarError && futureCalendarSlots.length > 0 && !availableDates.length && <p className="muted" role="status">همهٔ نوبت‌های تاریخ‌دار این تعمیرگاه رزرو شده‌اند.</p>}
           {!calendarLoading && !calendarError && availableDates.length > 0 && <div className="booking-date-grid" role="group" aria-label="تاریخ‌های دارای زمان آزاد">
-            {availableDates.map(date => <button type="button" key={date} className={`booking-date${selectedDate === date ? ' is-selected' : ''}`} aria-pressed={selectedDate === date} onClick={() => { setSelectedDate(date); setDateInput(formatJalaliInput(date)); setSelectedSlotId(''); }}>{formatJalaliDate(date)}</button>)}
+            {availableDates.map(date => <button type="button" key={date} className={`booking-date${selectedDate === date ? ' is-selected' : ''}`} aria-pressed={selectedDate === date} onClick={() => selectDate(formatJalaliInput(date))}>{formatJalaliDate(date)}</button>)}
           </div>}
         </div>
-        <label>یا تاریخ دلخواه را وارد کنید<input type="text" name="date" inputMode="numeric" autoComplete="off" placeholder="۱۴۰۵/۰۹/۱۶" value={dateInput} onChange={event => updateManualDate(event.target.value)} required /></label>
+        <label>یا تاریخ دلخواه را وارد کنید<input type="text" name="date" inputMode="numeric" autoComplete="off" placeholder={formatJalaliInput(today())} value={dateInput} onChange={event => selectDate(jalaliInput(event.target.value))} aria-invalid={Boolean(dateError)} aria-describedby={dateError ? 'booking-date-error' : undefined} required /></label>
         <div className="booking-times">
+          {dateError && <p className="error" id="booking-date-error" role="alert">{dateError}</p>}
           {selectedDate && <p className="muted">زمان‌های {formatJalaliDate(selectedDate)}</p>}
-          {selectedDate && selectedDate < today() && <p className="error" role="alert">تاریخ باید امروز یا بعد از آن باشد.</p>}
           {calendarLoading && <p role="status">در حال دریافت زمان‌ها…</p>}
           {calendarError && !slotsError && <p className="error" role="alert">{calendarError}</p>}
           {slotsLoading && <p role="status">در حال دریافت زمان‌ها…</p>}
@@ -380,7 +328,7 @@ export default function Customer() {
         </div>
         {!reschedulingId && <label>یادداشت برای تعمیرگاه<input name="customer_note" maxLength={2000} placeholder="اختیاری" /></label>}
         {bookingError && <p className="error" role="alert">{bookingError}</p>}
-        <button className="primary" disabled={savingBooking || carsLoading || !!carsError || !cars.length || workshopsLoading || !!workshopsError || !workshops.length || slotsLoading || !selectedSlotId}>{savingBooking ? 'در حال ثبت…' : reschedulingId ? 'ثبت زمان جدید' : 'ثبت نوبت'}</button>
+        <button className="primary" disabled={savingBooking || carsLoading || !!carsError || !cars.length || workshopsLoading || !!workshopsError || !workshops.length || calendarLoading || slotsLoading || !selectedSlot}>{savingBooking ? 'در حال ثبت…' : reschedulingId ? 'ثبت زمان جدید' : 'ثبت نوبت'}</button>
       </form>}
       {modal === 'cars' && <Vehicles cars={cars} loading={carsLoading} error={carsError} onRetry={() => setCarsAttempt(value => value + 1)} onChange={setCars} />}
       {modal === 'appointments' && <>
@@ -390,7 +338,6 @@ export default function Customer() {
       {modal === 'history' && <Empty>هنوز خدمتی برای خودروهای شما ثبت نشده است.</Empty>}
       {modal === 'notifications' && <Notifications source={notifications} />}
       {modal === 'review' && reviewTarget && <ReviewForm appointmentId={reviewTarget.id} shopName={reviewTarget.shop_name} onSubmit={submitReview} />}
-      {modal === 'reviews' && <WorkshopReviews workshopId={reviewsWorkshopId} onCloseModal={() => setModal('search')} />}
       {modal === 'profile' && <AccountPanel />}
     </Modal>}
   </Dashboard>;

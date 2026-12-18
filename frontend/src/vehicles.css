@@ -42,3 +42,10 @@
   .vehicle-plate-field { padding: 8px; }
   .vehicle-plate-inputs { gap: 4px; }
 }
+
+.vehicle-selects > *, .brand-picker { min-width:0; }
+.brand-picker { display:grid; gap:7px; align-content:start; }
+.brand-picker .search-picker { position:relative; width:100%; min-width:0; }
+.brand-picker .search-picker input { padding-left:34px; }
+.brand-picker .picker-options { max-height:min(190px,32dvh); scrollbar-gutter:stable; }
+.vehicles-modal { scrollbar-gutter:stable; }

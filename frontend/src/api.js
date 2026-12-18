@@ -10,9 +10,30 @@ export class ApiError extends Error {
 }
 
 function errorMessage(status, body, path = '') {
+  const detail = typeof body?.detail === 'string' ? body.detail : '';
+  if (path.startsWith('/auth/recovery')) {
+    if (status === 503) return 'ارسال پیامک بازیابی در حال حاضر فعال نیست.';
+    if (status === 400) return 'کد یا مهلت بازیابی معتبر نیست. دوباره درخواست کد بدهید.';
+    if (detail === 'Choose a different password') return 'رمز جدید باید با رمز قبلی متفاوت باشد.';
+  }
+  if (path === '/auth/me') {
+    if (detail === 'Current password required') return 'رمز فعلی درست نیست.';
+    if (detail.includes('Fixed administrator')) return 'شمارهٔ مدیر پیش‌فرض قابل تغییر نیست.';
+    if (status === 401) return 'دوباره وارد حساب شوید.';
+  }
+  if (path.endsWith('/customer-reviews')) return status === 404
+    ? 'نظرات مالک خودرو فقط برای نوبت فعال در دسترس است.' : 'دریافت نظرات مالک خودرو انجام نشد. دوباره تلاش کنید.';
+  if (path.startsWith('/workshops') && !path.includes('/reviews') && !path.endsWith('/rating')) {
+    if (detail === 'Capacity below booking count') return 'ظرفیت نمی‌تواند کمتر از تعداد رزروهای فعلی باشد.';
+    if (detail === 'Holiday controls this slot') return 'این بازه به دلیل تعطیلی مسدود است.';
+    if (detail === 'Appointment already finalized') return 'وضعیت نوبت قبلاً نهایی شده است.';
+    if (detail === 'Appointment has not started') return 'پس از شروع نوبت می‌توانید مراجعه یا عدم مراجعه را ثبت کنید.';
+    return 'دریافت یا ذخیرهٔ اطلاعات تعمیرگاه انجام نشد. دوباره تلاش کنید.';
+  }
   if (path.startsWith('/admin')) {
     const detail = String(body?.detail || '');
     if (status === 409) {
+      if (detail.includes('Report already resolved')) return 'این گزارش قبلاً بررسی شده است. فهرست را به‌روز کنید.';
       if (detail.includes('Phone number is already registered')) return 'این شماره تلفن قبلاً ثبت شده است.';
       if (detail.includes('own account')) return 'نمی‌توانید حساب خودتان را غیرفعال کنید.';
       if (detail.includes('built-in admin')) return 'حساب مدیر پیش‌فرض سامانه قابل غیرفعال‌سازی نیست.';
@@ -65,7 +86,7 @@ function errorMessage(status, body, path = '') {
   if (path.startsWith('/notifications')) {
     const detail = String(body?.detail || '');
     if (status === 401) return 'برای مشاهدهٔ اعلان‌ها باید وارد حساب شوید.';
-    if (status === 403) return 'اعلان‌ها فقط برای حساب مشتری در دسترس است.';
+    if (status === 403) return 'دسترسی به این اعلان مجاز نیست.';
     if (status === 404) {
       if (detail.includes('Notification not found')) return 'این اعلان پیدا نشد یا به حساب شما تعلق ندارد.';
       return 'اعلان درخواستی پیدا نشد.';
@@ -77,7 +98,7 @@ function errorMessage(status, body, path = '') {
     const detail = String(body?.detail || '');
     if (status === 401) return 'برای ثبت یا مشاهدهٔ نظر باید وارد حساب شوید.';
     if (status === 403) {
-      if (detail.includes('not allowed')) return 'فقط مشتریِ همان نوبت می‌تواند برای این تعمیرگاه نظر ثبت کند.';
+      if (detail.includes('not allowed')) return 'اجازهٔ ثبت نظر برای این نوبت را ندارید.';
       return 'اجازهٔ ثبت یا گزارش این نظر را ندارید.';
     }
     if (status === 404) {
@@ -109,7 +130,7 @@ function errorMessage(status, body, path = '') {
   if (status === 422) {
     const field = body?.detail?.[0]?.loc?.at(-1);
     if (field === 'phone') return 'شماره تلفن را به صورت 09123456789 وارد کنید.';
-    if (field === 'password') return 'رمز باید ۸ تا ۶۴ کاراکتر، شامل حرف و عدد و حداکثر ۷۲ بایت باشد.';
+    if (['password', 'new_password'].includes(field)) return 'رمز باید ۸ تا ۶۴ کاراکتر، شامل حرف و عدد و حداکثر ۷۲ بایت باشد.';
     return 'اطلاعات واردشده معتبر نیست. فیلدهای فرم را بررسی کنید.';
   }
   return 'ارتباط با سرویس حساب کاربری برقرار نشد. دوباره تلاش کنید.';
@@ -152,6 +173,24 @@ export const normalizePhone = value => normalizeDigits(value.trim());
 export const rolePath = role => ({ CUSTOMER: '/customer', SHOP_MANAGER: '/manager', ADMIN: '/admin' })[role];
 
 export const api = {
+  get accessToken() { return accessToken; },
+  editProfile: body => request('/auth/me', { method: 'PATCH', body, authenticated: true }),
+  requestRecovery: phone => request('/auth/recovery/request', { method: 'POST', body: { phone } }),
+  verifyRecovery: (phone, code) => request('/auth/recovery/verify', { method: 'POST', body: { phone, code } }),
+  async completeRecovery(body) {
+    const data = await request('/auth/recovery/complete', { method: 'POST', body });
+    accessToken = data.access_token;
+    return api.me();
+  },
+  adminEditUser: (id, body) => request(`/admin/users/${id}`, { method: 'PATCH', body, authenticated: true }),
+  adminReports: (state, offset) => request(`/admin/review-reports?state=${state}&offset=${offset}&limit=21`, { authenticated: true }),
+  resolveReport: (id, body) => request(`/admin/review-reports/${id}`, { method: 'PATCH', body, authenticated: true }),
+  workingHours: id => request(`/workshops/${id}/working-hours`),
+  suggestions: params => request(`/workshops/suggestions?${params}`),
+  datedSlots: (id, date) => request(`/workshops/${id}/slots?slot_date=${date}`, { authenticated: true }),
+  editSlot: (id, slot, body) => request(`/workshops/${id}/slots/${slot}`, { method: 'PATCH', body, authenticated: true }),
+  changeAppointment: (id, booking, body) => request(`/workshops/${id}/appointments/${booking}`, { method: 'PATCH', body, authenticated: true }),
+  customerReviews: id => request(`/appointments/${id}/customer-reviews`, { authenticated: true }),
   listVehicles: () => request('/vehicles', { authenticated: true }),
   createVehicle: body => request('/vehicles', { method: 'POST', body, authenticated: true }),
   updateVehicle: (id, body) => request(`/vehicles/${id}`, { method: 'PATCH', body, authenticated: true }),
@@ -160,7 +199,7 @@ export const api = {
   vehicleModels: brandId => request(`/vehicle-brands/${brandId}/models`, { authenticated: true }),
   vehicleAppointmentHistory: vehicleId => request(`/vehicles/${vehicleId}/appointment-history`, { authenticated: true }),
   listWorkshops: (filters = {}) => {
-    const params = new URLSearchParams({ limit: '100' });
+    const params = new URLSearchParams({ limit: String(filters.limit ?? 100), offset: String(filters.offset ?? 0) });
     if (filters.q?.trim()) params.set('q', filters.q.trim());
     if (filters.cityId) params.set('city_id', filters.cityId);
     if (filters.specialtyId) params.set('specialty_id', filters.specialtyId);
@@ -204,8 +243,8 @@ export const api = {
   rescheduleAppointment: (appointmentId, newSlotId) => request(`/appointments/${appointmentId}/reschedule`, { method: 'POST', body: { new_slot_id: newSlotId }, authenticated: true }),
 
   createReview: body => request('/reviews', { method: 'POST', body, authenticated: true }),
-  workshopReviews: workshopId => request(`/workshops/${workshopId}/reviews`, { authenticated: true }),
-  workshopRating: workshopId => request(`/workshops/${workshopId}/rating`, { authenticated: true }),
+  workshopReviews: workshopId => request(`/workshops/${workshopId}/reviews`),
+  workshopRating: workshopId => request(`/workshops/${workshopId}/rating`),
   reportReview: (reviewId, reason) => request(`/reviews/${reviewId}/reports`, { method: 'POST', body: { reason }, authenticated: true }),
 
   notifications: (filters = {}) => {

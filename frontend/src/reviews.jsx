@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Empty, Icon } from './components.jsx';
 import { api } from './api.js';
-import { formatJalaliDate } from './dates.js';
+import { useSession } from './session.jsx';
 
 const persianDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
   year: 'numeric', month: 'long', day: 'numeric',
@@ -56,13 +56,14 @@ export function ReviewList({ reviews, loading, error, onRetry, onReport, reporti
   </div>;
   if (!reviews.length) return <Empty icon="document">هنوز نظری ثبت نشده است.</Empty>;
   return <div className="review-list">
-    {reviews.map(review => <article key={review.id} className="review-item">
+    {reviews.map((review, index) => <article key={review.id ?? index} className="review-item">
       <header>
         <RatingStars value={review.rating} disabled label={`امتیاز ${faNumber(review.rating)} از ۵`} />
         <small>{formatReviewDate(review.created_at)}</small>
       </header>
+      {review.workshop_name && <strong>{review.workshop_name}</strong>}
       {review.comment && <p>{review.comment}</p>}
-      {reporting === review.id
+      {onReport && (reporting === review.id
         ? <form className="review-report-form" onSubmit={event => {
           event.preventDefault();
           onReport?.(review.id, reason.trim()).then(() => { setReporting(null); setReason(''); }).catch(() => {});
@@ -71,12 +72,12 @@ export function ReviewList({ reviews, loading, error, onRetry, onReport, reporti
           <button type="submit" className="primary" disabled={!reason.trim() || reportingId === review.id}>ثبت گزارش</button>
           <button type="button" className="secondary" onClick={() => { setReporting(null); setReason(''); }}>انصراف</button>
         </form>
-        : <button type="button" className="text-button review-report-open" onClick={() => setReporting(review.id)}>گزارش این نظر</button>}
+        : <button type="button" className="text-button review-report-open" onClick={() => setReporting(review.id)}>گزارش این نظر</button>)}
     </article>)}
   </div>;
 }
 
-export function ReviewForm({ appointmentId, shopName, onSubmit }) {
+export function ReviewForm({ appointmentId, shopName, onSubmit, customerName }) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [pending, setPending] = useState(false);
@@ -90,20 +91,24 @@ export function ReviewForm({ appointmentId, shopName, onSubmit }) {
       .catch(failure => setError(failure.message))
       .finally(() => setPending(false));
   }}>
+    {customerName && <p>نظر دربارهٔ {customerName}</p>}
     {shopName && <p className="muted">تجربهٔ خود از <strong>{shopName}</strong> را ثبت کنید.</p>}
     <div>
       <span className="review-label">امتیاز شما</span>
       <RatingStars value={rating} onChange={setRating} disabled={pending} />
     </div>
     <label>نظر شما (اختیاری)
-      <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={2000} rows={3} placeholder="چند جمله دربارهٔ کیفیت خدمت…" />
+      <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={2000} rows={3} placeholder={customerName ? "تجربهٔ خود از این مراجعه را بنویسید…" : "چند جمله دربارهٔ کیفیت خدمت…"} />
     </label>
     {error && <p className="error" role="alert">{error}</p>}
     <button type="submit" className="primary" disabled={pending || !rating}>{pending ? 'در حال ثبت…' : 'ثبت نظر'}</button>
   </form>;
 }
 
-export default function WorkshopReviews({ workshopId, onCloseModal }) {
+export default function WorkshopReviews({ workshopId }) {
+  const session = useSession();
+  const [attempt, setAttempt] = useState(0);
+  const [reportError, setReportError] = useState('');
   const [rating, setRating] = useState(null);
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -125,14 +130,15 @@ export default function WorkshopReviews({ workshopId, onCloseModal }) {
       .catch(failure => { if (current) setError(failure.message); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [workshopId]);
+  }, [workshopId, attempt]);
 
   async function report(reviewId, reason) {
+    setReportError('');
     setReportingId(reviewId);
     try {
       await api.reportReview(reviewId, reason);
       setNotice('گزارش شما ثبت شد و در انتظار بررسی است.');
-    } finally {
+    } catch (failure) { setReportError(failure.message); throw failure; } finally {
       setReportingId(null);
     }
   }
@@ -140,6 +146,7 @@ export default function WorkshopReviews({ workshopId, onCloseModal }) {
   return <>
     <RatingSummary rating={rating} loading={loading} />
     {notice && <p className="success" role="status">{notice}</p>}
-    <ReviewList reviews={reviews} loading={loading} error={error} onRetry={() => onCloseModal?.()} reportingId={reportingId} onReport={report} />
+    {reportError && <p className="error" role="alert">{reportError}</p>}
+    <ReviewList reviews={reviews} loading={loading} error={error} onRetry={() => setAttempt(n => n + 1)} reportingId={reportingId} onReport={session?.user ? report : undefined} />
   </>;
 }

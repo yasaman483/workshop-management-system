@@ -1,3 +1,5 @@
+import { api as sessionApi } from './api.js'
+
 export type UserRole = 'CUSTOMER' | 'SHOP_MANAGER' | 'ADMIN'
 
 export interface AuthUser {
@@ -128,9 +130,6 @@ export class ApiError extends Error {
   }
 }
 
-let accessToken: string | null = null
-let refreshRequest: Promise<void> | null = null
-
 export function normalizePhone(value: string): string {
   return value
     .trim()
@@ -172,7 +171,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const { method = 'GET', body, form, authenticated = false, retry = true } = options
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body) headers['Content-Type'] = 'application/json'
-  if (authenticated && accessToken) headers.Authorization = `Bearer ${accessToken}`
+  if (authenticated && sessionApi.accessToken) headers.Authorization = `Bearer ${sessionApi.accessToken}`
 
   let response: Response
   try {
@@ -208,40 +207,12 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 }
 
 export const api = {
-  get accessToken() {
-    return accessToken
-  },
-  async login(phone: string, password: string): Promise<AuthUser> {
-    const data = await request<{ access_token: string }>('/auth/login', {
-      method: 'POST',
-      body: { phone: normalizePhone(phone), password },
-    })
-    accessToken = data.access_token
-    return api.me()
-  },
-  register: (data: { first_name: string; last_name: string; phone: string; password: string }) =>
-    request<AuthUser>('/auth/register', { method: 'POST', body: data }),
-  me: () => request<AuthUser>('/auth/me', { authenticated: true }),
-  refresh() {
-    if (!refreshRequest) {
-      refreshRequest = request<{ access_token: string }>('/auth/refresh', { method: 'POST' })
-        .then((data) => {
-          accessToken = data.access_token
-        })
-        .catch((error: unknown) => {
-          accessToken = null
-          throw error
-        })
-        .finally(() => {
-          refreshRequest = null
-        })
-    }
-    return refreshRequest
-  },
-  async logout() {
-    await request<void>('/auth/logout', { method: 'POST' })
-    accessToken = null
-  },
+  get accessToken() { return sessionApi.accessToken },
+  login: sessionApi.login,
+  register: sessionApi.register,
+  me: sessionApi.me,
+  refresh: sessionApi.refresh,
+  logout: sessionApi.logout,
   cities: () => request<City[]>('/workshops/cities'),
   specialties: () => request<Specialty[]>('/workshops/specialties'),
   mine: () => request<Workshop[]>('/workshops/mine', { authenticated: true }),
@@ -301,8 +272,8 @@ export const api = {
     request<AvailabilitySlot[]>(
       `/workshops/${id}/availability?from_date=${from_date}&to_date=${to_date}`,
     ),
-  workshopAppointments: (id: number, status = 'BOOKED') => {
-    const params = new URLSearchParams({ status, limit: '200' })
+  workshopAppointments: (id: number, status = 'BOOKED', offset = 0) => {
+    const params = new URLSearchParams({ status, offset: String(offset), limit: '21' })
     return request<ManagerAppointment[]>(`/workshops/${id}/appointments?${params}`, {
       authenticated: true,
     })

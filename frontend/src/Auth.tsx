@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, normalizePhone, type AuthUser } from './api'
+import { RoleChoice } from './Auth.jsx'
 import './auth.css'
 
 function Brand() {
@@ -132,7 +133,7 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
   const [registered, setRegistered] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [modal, setModal] = useState<'terms' | 'reset' | null>(null)
+  const [modal, setModal] = useState<'terms' | null>(null)
   const [remembered] = useState(() => {
     try {
       const phone = localStorage.getItem('makamen.remembered') || ''
@@ -179,11 +180,12 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
           last_name: data.lastName.trim(),
           phone,
           password: data.password,
+          role: data.role,
         })
         accountCreated = true
       }
       const profile = await api.login(phone, data.password)
-      if (!signup && profile.role !== 'ADMIN' && profile.role !== data.role) {
+      if (!signup && data.role && profile.role !== 'ADMIN' && profile.role !== data.role) {
         try {
           await api.logout()
         } catch {
@@ -259,12 +261,7 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
             required
             maxLength={11}
           />
-          {!signup && (
-            <select name="role" aria-label="نوع حساب" defaultValue="CUSTOMER">
-              <option value="CUSTOMER">مالک خودرو</option>
-              <option value="SHOP_MANAGER">مدیر تعمیرگاه</option>
-            </select>
-          )}
+          <RoleChoice signup={signup} />
           <div className="password-field">
             <input
               name="password"
@@ -322,9 +319,7 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
               </span>
             </label>
             {!signup && (
-              <button type="button" className="text-button" onClick={() => setModal('reset')}>
-                رمز عبور خود را فراموش کرده‌اید؟
-              </button>
+              <a className="text-button" href="/recover">رمز عبور خود را فراموش کرده‌اید؟</a>
             )}
           </div>
           {error && (
@@ -356,13 +351,11 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
         <Promo compact={signup} />
         {modal && (
           <Modal
-            title={modal === 'terms' ? 'قوانین و شرایط استفاده' : 'بازیابی رمز عبور'}
+            title="قوانین و شرایط استفاده"
             onClose={() => setModal(null)}
           >
             <p className="modal-copy">
-              {modal === 'terms'
-                ? 'از اطلاعات شخصی خود و دیگران محافظت کنید. ثبت نوبت و ارائه خدمات باید با هماهنگی تعمیرگاه انجام شود.'
-                : 'بازیابی رمز عبور هنوز در این نسخه در دسترس نیست.'}
+              از اطلاعات شخصی خود و دیگران محافظت کنید. ثبت نوبت و ارائه خدمات باید با هماهنگی تعمیرگاه انجام شود.
             </p>
             <button className="primary" onClick={() => setModal(null)}>
               متوجه شدم

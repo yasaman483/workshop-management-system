@@ -36,6 +36,13 @@ function jalaliToGregorian(year, month, day) {
   return `${gy}-${String(gm + 1).padStart(2, '0')}-${String(gd).padStart(2, '0')}`;
 }
 
+export function jalaliInput(value) {
+  const clean = latinDigits(value.trim()).replace(/[.-]/g, '/');
+  if (/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(clean)) return clean;
+  const digits = clean.replace(/\D/g, '').slice(0, 8);
+  return [digits.slice(0, 4), digits.slice(4, 6), digits.slice(6)].filter(Boolean).join('/');
+}
+
 export function parseJalaliDate(value) {
   const match = latinDigits(value.trim()).replace(/[.-]/g, '/').match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
   if (!match) return '';
@@ -43,7 +50,7 @@ export function parseJalaliDate(value) {
   const year = Number(yearText);
   const month = Number(monthText);
   const day = Number(dayText);
-  if (month < 1 || month > 12 || day < 1 || day > (month <= 6 ? 31 : 30)) return '';
+  if (year < 1000 || year > 9377 || month < 1 || month > 12 || day < 1 || day > (month <= 6 ? 31 : 30)) return '';
   const gregorian = jalaliToGregorian(year, month, day);
   const parts = jalaliParts(gregorian);
   return parts.year === year && parts.month === month && parts.day === day ? gregorian : '';
@@ -55,6 +62,16 @@ export function gregorianToday(date = new Date()) {
   }).formatToParts(date);
   const part = type => parts.find(item => item.type === type).value;
   return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+export function isFutureSlot(slot) {
+  const now = new Date();
+  const today = gregorianToday(now);
+  if (slot.slot_date !== today) return slot.slot_date > today;
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(now);
+  return slot.start_time.slice(0, 8) > time;
 }
 
 export function addDateDays(value, days) {

@@ -3,6 +3,7 @@ import { api, normalizeDigits } from './api.js';
 import { formatJalaliDate } from './dates.js';
 import { Empty, Icon } from './components.jsx';
 import { emptyVehicle, plateLetters, vehicleChanges, vehiclePayload, vehicleTypes, vehicleValidation } from './vehicles.js';
+import SearchPicker from './SearchPicker.jsx';
 import './vehicles.css';
 
 function VehicleForm({ vehicle, brands, onSaved, onCancel }) {
@@ -54,9 +55,15 @@ function VehicleForm({ vehicle, brands, onSaved, onCancel }) {
     <h3>{vehicle ? 'ویرایش خودرو' : 'افزودن خودرو'}</h3>
     <fieldset className="vehicle-fields" disabled={saving}>
       <div className="vehicle-selects">
-        <label>برند خودرو<select aria-label="برند خودرو" value={brandId} onChange={event => {
-          setBrandId(event.target.value); setModels([]); setModelError(''); field('model_id', '');
-        }} required><option value="">انتخاب برند</option>{brands.map(brand => <option key={brand.id} value={brand.id}>{brand.name}</option>)}</select></label>
+        <div className="brand-picker">
+          <label htmlFor="vehicle-brand">برند خودرو</label>
+          <SearchPicker keepSelection id="vehicle-brand" label="برند خودرو" placeholder="انتخاب برند" value={brandId}
+            options={brands.map(brand => ({ value: String(brand.id), label: brand.name }))}
+            onChange={id => {
+              if (id === brandId) return;
+              setBrandId(id); setModels([]); setModelError(''); setLoading(Boolean(id)); field('model_id', '');
+            }} />
+        </div>
         <label>مدل خودرو<select aria-label="مدل خودرو" value={values.model_id} onChange={event => field('model_id', event.target.value)} disabled={!brandId || loading || !!modelError} required>
           <option value="">{loading ? 'در حال دریافت…' : 'انتخاب مدل'}</option>{models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
         </select></label>

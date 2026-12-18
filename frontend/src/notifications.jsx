@@ -86,7 +86,13 @@ export function useNotifications(enabled = true) {
       });
   }, [items]);
 
-  useEffect(() => { loadCount(); }, [loadCount]);
+  useEffect(() => {
+    if (!enabled) return;
+    loadCount();
+    const timer = setInterval(() => { if (!document.hidden) loadCount(); }, 60000);
+    window.addEventListener('focus', loadCount);
+    return () => { clearInterval(timer); window.removeEventListener('focus', loadCount); };
+  }, [enabled, loadCount]);
 
   return { items, unreadCount, loading, error, nextBeforeId, loadCount, loadList, loadMore, markRead };
 }
