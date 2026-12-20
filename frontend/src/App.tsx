@@ -357,7 +357,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
     <div className="app">
       <header className="topbar">
         <a className="brand" href="#dashboard">
-          <img src="/images/wrench-logo.png" alt="" />
+          <img src="/images/wrench-logo.webp" alt="" />
           مکامن
         </a>
         <div className="dashboard-heading"><strong>به مکامن خوش آمدید</strong></div>

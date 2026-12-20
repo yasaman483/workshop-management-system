@@ -8,7 +8,7 @@ function Brand() {
   return (
     <span className="brand-lockup">
       <span className="brand-mark">
-        <img src="/images/wrench-logo.png" alt="" />
+        <img src="/images/wrench-logo.webp" alt="" />
       </span>
       <span>مکامن</span>
     </span>
@@ -76,7 +76,7 @@ function Promo({ compact }: { compact: boolean }) {
     <aside className={`promo ${compact ? 'compact' : ''}`} aria-label="خدمات مکامن">
       <div className="promo-photo">
         <span className="dot-pattern" aria-hidden="true" />
-        <img src="/images/mechanic.png" alt="تعمیرکار در حال سرویس موتور خودرو" />
+        <img src="/images/mechanic.webp" alt="تعمیرکار در حال سرویس موتور خودرو" />
       </div>
       <div className="promo-copy">
         <h2>خودروی شما، شایسته بهترین مراقبت‌هاست</h2>

@@ -6,7 +6,7 @@ import './auth.css';
 
 function Promo({ compact }) {
   return <aside className={`promo ${compact ? 'compact' : ''}`} aria-label="خدمات مکامن">
-    <div className="promo-photo"><span className="dot-pattern" aria-hidden="true" /><img src="/images/mechanic.png" alt="تعمیرکار در حال سرویس موتور خودرو" /></div>
+    <div className="promo-photo"><span className="dot-pattern" aria-hidden="true" /><img src="/images/mechanic.webp" alt="تعمیرکار در حال سرویس موتور خودرو" /></div>
     <div className="promo-copy"><h2>خودروی شما، شایسته بهترین مراقبت‌هاست</h2><p>با خدمات تخصصی و سرویس‌های باکیفیت،<br />آسودگی خاطر و اطمینان را در هر مسیر تجربه کنید.</p></div>
   </aside>;
 }

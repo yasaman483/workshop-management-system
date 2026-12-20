@@ -434,10 +434,10 @@ def desktop_layouts(page, notes):
     expect(page.get_by_role('dialog')).to_be_visible()
     close_modal(page)
     import hashlib
-    logo = page.context.request.get(BASE + '/images/wrench-logo.png')
+    logo = page.context.request.get(BASE + '/images/wrench-logo.webp')
     assert logo.status == 200
-    assert hashlib.sha256(logo.body()).digest() == hashlib.sha256(Path('public/images/wrench-logo.png').read_bytes()).digest()
-    notes.append('Desktop booking modal, sidebar search, Escape close and exact PNG asset delivery passed.')
+    assert hashlib.sha256(logo.body()).digest() == hashlib.sha256(Path('public/images/wrench-logo.webp').read_bytes()).digest()
+    notes.append('Desktop booking modal, sidebar search, Escape close and exact WebP asset delivery passed.')
 
 
 failures = 0
