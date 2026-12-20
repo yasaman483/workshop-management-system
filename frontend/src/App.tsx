@@ -1,121 +1,1413 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import Auth from './Auth.tsx'
+import WorkshopMap from './WorkshopMap'
+import {
+  ApiError,
+  api,
+  rolePath,
+  type AuthUser,
+  type AvailabilitySlot,
+  type City,
+  type Holiday,
+  type Specialty,
+  type Workshop,
+  type WorkingDay,
+  type ScheduleDayInput,
+} from './api.ts'
+import { jalaliInput, parseJalaliDate } from './dates.js'
+import { AccountPanel } from './panels.jsx'
+import { Modal } from './components.jsx'
+import { useSession } from './session.jsx'
+import Notifications, { NotificationBell, useNotifications } from './notifications.jsx'
+import WorkshopReviews from './reviews.jsx'
+import ManagerBookings from './ManagerBookings.jsx'
+import { DatedSlots, WeeklySchedule, WEEKDAYS } from './ManagerSchedule.jsx'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+const sections = [
+  ['dashboard', 'grid', 'نمای کلی'],
+  ['my-workshops', 'store', 'تعمیرگاه‌های من'],
+  ['appointments', 'calendar', 'نوبت‌ها'],
+  ['schedule', 'calendar', 'برنامهٔ کاری'],
+  ['slots', 'calendar', 'بازه‌های تقویمی'],
+  ['holidays', 'holidays', 'تعطیلات'],
+  ['reviews', 'star', 'نظرات'],
+  ['photos', 'image', 'تصاویر'],
+  ['specialties', 'wrench', 'تخصص‌ها'],
+  ['register', 'plus', 'ثبت تعمیرگاه'],
+  ['directory', 'search', 'همهٔ تعمیرگاه‌ها'],
+]
+
+function currentSection() {
+  const name = window.location.hash.slice(1)
+  return sections.some(([id]) => id === name) || name === 'edit' ? name : 'dashboard'
+}
+
+interface FormState {
+  name: string
+  phone: string
+  city_id: string
+  address: string
+  description: string
+  change_deadline_hours: string
+  specialty_ids: number[]
+}
+
+const emptyForm: FormState = {
+  name: '',
+  phone: '',
+  city_id: '',
+  address: '',
+  description: '',
+  change_deadline_hours: '12',
+  specialty_ids: [],
+}
+
+function normalizeWorkingDays(rows: WorkingDay[]): WorkingDay[] {
+  const unique = new Map<number, WorkingDay>()
+  for (const day of rows) {
+    if (day.weekday >= 0 && day.weekday < WEEKDAYS.length && !unique.has(day.weekday)) {
+      unique.set(day.weekday, {
+        weekday: day.weekday,
+        open_time: day.open_time.slice(0, 5),
+        close_time: day.close_time.slice(0, 5),
+        slots: day.slots.filter(slot => slot.is_active !== false).map(slot => ({
+          ...slot, start_time: slot.start_time.slice(0, 5), end_time: slot.end_time.slice(0, 5),
+        })),
+      })
+    }
+  }
+  return [...unique.values()].sort((a, b) => a.weekday - b.weekday)
+}
+
+function jalaliDay(value: string) {
+  const parts = new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', {
+    timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric',
+  }).formatToParts(new Date(`${value}T00:00:00Z`))
+  return parts.find((part) => part.type === 'day')?.value ?? ''
+}
+
+function toForm(shop: Workshop): FormState {
+  return {
+    name: shop.name,
+    phone: shop.phone,
+    city_id: String(shop.city_id),
+    address: shop.address,
+    description: shop.description ?? '',
+    change_deadline_hours: String(shop.change_deadline_hours),
+    specialty_ids: shop.specialty_ids,
+  }
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(
+    new Date(`${value}T00:00:00`),
+  )
+}
+
+function NavIcon({ name }: { name: string }) {
+  const paths: Record<string, ReactNode> = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
+    home: <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>,
+    store: <><path d="M3 9h18l-2-6H5zM4 9v13h16V9"/><path d="M3 9v2a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 6 0V9"/></>,
+    plus: <><path d="M12 5v14M5 12h14"/></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></>,
+    holidays: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M9 15h6"/></>,
+    image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></>,
+    search: <><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></>,
+    star: <path d="m12 2 3 6.6 7 .9-5.1 4.8 1.3 7L12 17.7 5.8 21.3l1.3-7L2 9.5l7-.9z"/>,
+    wrench: <path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18l3 3 5.3-5.3a5 5 0 0 0 6.4-6.4l-3.1 3.1-3-3z"/>,
+    user: <><circle cx="12" cy="7" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
+    close: <path d="m6 6 12 12M18 6 6 18"/>,
+    logout: <><path d="M10 3H4v18h6m-2-9h13m-5-5 5 5-5 5"/></>,
+  }
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name] ?? paths.grid}</svg>
+}
+
+interface PickerOption {
+  value: string
+  label: string
+}
+
+function SearchablePicker({
+  id,
+  label,
+  options,
+  value,
+  onChange,
+  placeholder,
+  multiple = false,
+  required = false,
+  showAllOption = true,
+  suggestFirst = false,
+  startsWithQuery = false,
+}: {
+  id: string
+  label: string
+  options: PickerOption[]
+  value: string | string[]
+  onChange: (value: string | string[]) => void
+  placeholder: string
+  multiple?: boolean
+  required?: boolean
+  showAllOption?: boolean
+  suggestFirst?: boolean
+  startsWithQuery?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const rootRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const selectedValues = Array.isArray(value) ? value : value ? [value] : []
+  const selectedOptions = options.filter((option) => selectedValues.includes(option.value))
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  const filteredOptions = options.filter((option) => {
+    const name = option.label.trim().toLocaleLowerCase()
+    return startsWithQuery ? name.startsWith(normalizedQuery) : name.includes(normalizedQuery)
+  })
+  const displayValue = open
+    ? query
+    : multiple
+      ? ''
+      : selectedOptions[0]?.label ?? ''
+
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false)
+        setQuery('')
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [])
+
+  useEffect(() => {
+    inputRef.current?.setCustomValidity(
+      required && selectedValues.length === 0 ? `${label} را از فهرست انتخاب کنید.` : '',
+    )
+  }, [label, required, selectedValues.length])
+
+  function choose(option: PickerOption) {
+    if (multiple) {
+      onChange(
+        selectedValues.includes(option.value)
+          ? selectedValues.filter((item) => item !== option.value)
+          : [...selectedValues, option.value],
+      )
+      setQuery('')
+      inputRef.current?.focus()
+      return
+    }
+    onChange(option.value)
+    setOpen(false)
+    setQuery('')
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <div className="search-picker" ref={rootRef}>
+      <input
+        ref={inputRef}
+        id={id}
+        type="search"
+        role="combobox"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={`${id}-options`}
+        aria-autocomplete="list"
+        aria-required={required}
+        autoComplete="off"
+        placeholder={placeholder}
+        value={displayValue}
+        onFocus={() => {
+          setQuery('')
+          setOpen(true)
+        }}
+        onChange={(event) => {
+          setQuery(event.target.value)
+          setOpen(true)
+          if (!multiple) onChange('')
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setOpen(false)
+            setQuery('')
+          } else if (event.key === 'Enter' && open && filteredOptions[0]) {
+            event.preventDefault()
+            choose(filteredOptions[0])
+          }
+        }}
+      />
+      {selectedOptions.length > 0 && multiple && (
+        <div className="picker-chips" aria-label="انتخاب‌های ثبت‌شده">
+          {selectedOptions.map((option) => (
+            <button type="button" key={option.value} onClick={() => choose(option)}>
+              {option.label}<span aria-hidden="true">×</span>
+            </button>
+          ))}
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
+      )}
+      {open && (
+        <div className="picker-options" id={`${id}-options`} role="listbox" aria-multiselectable={multiple}>
+          {!required && !multiple && showAllOption && (
+            <button type="button" role="option" aria-selected={selectedValues.length === 0} onClick={() => { onChange(''); setOpen(false); setQuery('') }}>
+              همهٔ موارد
+            </button>
+          )}
+          {filteredOptions.map((option, index) => {
+            const selected = selectedValues.includes(option.value)
+            return (
+              <button
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={selected ? 'selected' : suggestFirst && query.trim() && index === 0 ? 'suggested' : ''}
+                key={option.value}
+                onClick={() => choose(option)}
+              >
+                {multiple && <span className="picker-check">{selected ? '✓' : ''}</span>}
+                {option.label}
+              </button>
+            )
+          })}
+          {filteredOptions.length === 0 && <p className="picker-empty">موردی پیدا نشد.</p>}
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+      )}
+    </div>
+  )
+}
 
-      <div className="ticks"></div>
+function App({ embedded = false }: { embedded?: boolean }) {
+  const session = useSession()
+  const [standaloneUser, setUser] = useState<AuthUser | null>(null)
+  const user = embedded ? session.user : standaloneUser
+  const notifications = useNotifications(Boolean(user))
+  const [routePath, setRoutePath] = useState(
+    () => window.location.pathname.replace(/\/$/, '') || '/',
+  )
+  const [ready, setReady] = useState(false)
+  const [openPopover, setOpenPopover] = useState<'notifications' | 'profile' | null>(null)
+  const [activeSection, setActiveSection] = useState(currentSection)
+  const preview = new URLSearchParams(window.location.search).has('preview')
+  const [message, setMessage] = useState<{
+    text: string
+    error: boolean
+  } | null>(null)
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+  const [cities, setCities] = useState<City[]>([])
+  const [specialties, setSpecialties] = useState<Specialty[]>([])
+  const [mine, setMine] = useState<Workshop[]>([])
+  const [directory, setDirectory] = useState<Workshop[]>([])
+  const directoryRequest = useRef(0)
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const currentShop = useRef(selectedId)
+  currentShop.current = selectedId
+  const [form, setForm] = useState<FormState>(emptyForm)
+  const [position, setPosition] = useState<[number, number] | null>(null)
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+  const [mineQuery, setMineQuery] = useState('')
+  const [mineCity, setMineCity] = useState('')
+  const [directoryQuery, setDirectoryQuery] = useState('')
+  const [directoryCity, setDirectoryCity] = useState('')
+  const [directorySpecialty, setDirectorySpecialty] = useState('')
+  const [sortBy, setSortBy] = useState('id')
+
+  const [days, setDays] = useState<WorkingDay[]>([])
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [holidays, setHolidays] = useState<Holiday[]>([])
+  const [holidayFrom, setHolidayFrom] = useState('')
+  const [holidayTo, setHolidayTo] = useState('')
+  const [holidayReason, setHolidayReason] = useState('')
+  const [availability, setAvailability] = useState<AvailabilitySlot[]>([])
+  const [availabilityShopId, setAvailabilityShopId] = useState<number | null>(null)
+  const [availabilityFrom, setAvailabilityFrom] = useState('')
+  const [availabilityTo, setAvailabilityTo] = useState('')
+  const [scheduleError, setScheduleError] = useState('')
+  const [scheduleAttempt, setScheduleAttempt] = useState(0)
+  const [scheduleShopId, setScheduleShopId] = useState<number | null>(null)
+  const [generated, setGenerated] = useState<{ date: string; count: number; revision: number } | null>(null)
+  const [generating, setGenerating] = useState(false)
+  const [mapShop, setMapShop] = useState<Workshop | null>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const needsShop = !['dashboard', 'my-workshops', 'register', 'directory'].includes(activeSection)
+  const selected = useMemo(
+    () => mine.find((shop) => shop.id === selectedId) ?? null,
+    [mine, selectedId],
+  )
+  const cityOptions = useMemo(
+    () => cities.map((city) => ({ value: String(city.id), label: city.name })),
+    [cities],
+  )
+  const specialtyOptions = useMemo(
+    () => specialties.map((specialty) => ({ value: String(specialty.id), label: specialty.name })),
+    [specialties],
+  )
+  const notify = useCallback((text: string, error = false) => {
+    setMessage({ text, error })
+    window.setTimeout(() => setMessage(null), 5000)
+  }, [])
+
+  const run = useCallback(
+    async (action: () => Promise<void>, success?: string) => {
+      try {
+        await action()
+        if (success) notify(success)
+      } catch (error) {
+        notify(
+          error instanceof ApiError || error instanceof Error ? error.message : 'خطایی رخ داد.',
+          true,
+        )
+      }
+    },
+    [notify],
+  )
+
+  const loadReferences = useCallback(async () => {
+    const [cityRows, specialtyRows] = await Promise.all([api.cities(), api.specialties()])
+    setCities(cityRows)
+    setSpecialties(specialtyRows)
+  }, [])
+
+  const loadMine = useCallback(async () => {
+    const rows = await api.mine()
+    setMine(rows)
+    setSelectedId((current) =>
+      current && rows.some((row) => row.id === current) ? current : (rows[0]?.id ?? null),
+    )
+  }, [])
+
+  const loadDirectory = useCallback(async () => {
+    const params = new URLSearchParams()
+    if (directoryQuery) params.set('q', directoryQuery)
+    if (directoryCity) params.append('city_id', directoryCity)
+    if (directorySpecialty) params.append('specialty_id', directorySpecialty)
+    params.set('sort_by', sortBy)
+    params.set('sort_order', 'asc')
+    const request = ++directoryRequest.current
+    const results = await api.list(params)
+    if (request === directoryRequest.current) setDirectory(results)
+  }, [directoryQuery, directoryCity, directorySpecialty, sortBy])
+
+  useEffect(() => {
+    const onPopState = () => setRoutePath(window.location.pathname.replace(/\/$/, '') || '/')
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    const navigateToHash = () => setActiveSection(currentSection())
+    window.addEventListener('hashchange', navigateToHash)
+    return () => window.removeEventListener('hashchange', navigateToHash)
+  }, [])
+
+  useEffect(() => {
+    setOpenPopover(null)
+    window.scrollTo(0, 0)
+    mainRef.current?.scrollTo(0, 0)
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'directory') return
+    const delay = window.setTimeout(() => void run(loadDirectory), 250)
+    return () => window.clearTimeout(delay)
+  }, [activeSection, loadDirectory, run])
+
+  const navigate = useCallback((next: string) => {
+    window.history.pushState({}, '', next)
+    setRoutePath(next)
+  }, [])
+
+  useEffect(() => {
+    if (embedded) {
+      void Promise.all([run(loadReferences), run(loadMine)]).finally(() => setReady(true))
+      return
+    }
+    void (async () => {
+      try {
+        await api.refresh()
+        const current = await api.me()
+        setUser(current)
+        const target = rolePath(current.role)
+        if (window.location.pathname.replace(/\/$/, '') !== target) {
+          window.history.replaceState({}, '', target)
+          setRoutePath(target)
+        }
+        await Promise.all([loadReferences(), loadMine()])
+      } catch {
+        // A new session needs login; reference lists remain public.
+        await run(loadReferences)
+      } finally {
+        setReady(true)
+      }
+    })()
+  }, [embedded, loadMine, loadReferences, run])
+
+  useEffect(() => {
+    setDays([])
+    setHolidays([])
+    setScheduleError('')
+    setScheduleShopId(null)
+    setGenerated(null)
+    setFromDate('')
+    setToDate('')
+    setHolidayFrom('')
+    setHolidayTo('')
+    setHolidayReason('')
+    if (!selectedId) return
+    let active = true
+    api.schedule(selectedId).then(schedule => {
+      if (!active) return
+      setDays(normalizeWorkingDays(schedule.days))
+      setScheduleShopId(selectedId)
+    }).catch(error => { if (active) setScheduleError(error.message) })
+    api.holidays(selectedId).then(rows => {
+      if (active) setHolidays(rows)
+    }).catch(error => { if (active) notify(error.message, true) })
+    return () => { active = false }
+  }, [selectedId, notify, scheduleAttempt])
+
+  useEffect(() => {
+    const shop = activeSection === 'register' ? null : selected
+    setForm(shop ? toForm(shop) : emptyForm)
+    setPosition(shop ? [shop.latitude, shop.longitude] : null)
+  }, [selected, activeSection])
+
+  function chooseShop(shop: Workshop, section: string) {
+    setSelectedId(shop.id)
+    window.location.hash = section
+  }
+
+  function startNewShop() {
+    setForm(emptyForm)
+    setPosition(null)
+  }
+
+  async function handleAuthenticated(profile: AuthUser) {
+    setUser(profile)
+    const target = rolePath(profile.role)
+    window.history.pushState({}, '', target)
+    setRoutePath(target)
+    await Promise.all([loadMine(), loadDirectory()])
+    notify('خوش آمدید.')
+  }
+
+  async function handleLogout() {
+    await run(async () => {
+      await api.logout()
+      setUser(null)
+      setMine([])
+      setSelectedId(null)
+      setForm(emptyForm)
+      setPosition(null)
+      setDays([])
+      setHolidays([])
+      setOpenPopover(null)
+      if (embedded && window.top) {
+        window.top.location.assign('/login')
+      } else {
+        navigate('/login')
+      }
+    })
+  }
+
+  function updateForm<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm((current) => ({ ...current, [key]: value }))
+  }
+
+  async function saveWorkshop() {
+    if (!form.city_id) return notify('شهر را از فهرست انتخاب کنید.', true)
+    const payload: Record<string, unknown> = {
+      name: form.name,
+      phone: form.phone,
+      city_id: Number(form.city_id),
+      address: form.address,
+      description: form.description || null,
+      change_deadline_hours: Number(form.change_deadline_hours),
+      specialty_ids: form.specialty_ids,
+    }
+    if (position) {
+      payload.latitude = position[0]
+      payload.longitude = position[1]
+    }
+    await run(async () => {
+      const creating = activeSection === 'register'
+      if (!creating && !selectedId) return
+      const saved = creating ? await api.create(payload) : await api.patch(selectedId!, payload)
+      await loadMine()
+      if (currentShop.current !== selectedId || currentSection() !== activeSection) return
+      setSelectedId(saved.id)
+      setForm(toForm(saved))
+      setPosition([saved.latitude, saved.longitude])
+      window.location.hash = 'edit'
+      notify(creating ? 'تعمیرگاه ثبت شد.' : 'تعمیرگاه به‌روز شد.')
+    })
+  }
+
+  async function handleImages(files: FileList | null) {
+    if (!selectedId || !files?.length) {
+      notify('ابتدا تعمیرگاه را ذخیره و انتخاب کنید.', true)
+      return
+    }
+    await run(async () => {
+      for (const file of Array.from(files)) await api.uploadImage(selectedId, file)
+      await loadMine()
+      notify('تصاویر بارگذاری شدند.')
+    })
+  }
+
+  async function saveSchedule(draft: ScheduleDayInput[]) {
+    if (!selectedId || selectedId !== scheduleShopId) return
+    const payload = draft.map(({ weekday, open_time, close_time, slots }) => ({
+      weekday, open_time, close_time,
+      slots: slots.map(({ start_time, end_time, capacity }) => ({ start_time, end_time, capacity })),
+    }))
+    const result = await api.saveSchedule(selectedId, payload)
+    if (currentShop.current !== selectedId) return
+    setDays(normalizeWorkingDays(result.days))
+    notify('برنامهٔ کاری ذخیره شد.')
+  }
+
+  async function generate() {
+    const from = parseJalaliDate(fromDate)
+    const to = parseJalaliDate(toDate)
+    if (!selectedId || !from || !to) return notify('تاریخ شروع و پایان را به شمسی و با قالب ۱۴۰۵/۰۹/۱۶ وارد کنید.', true)
+    if (to < from) return notify('تاریخ پایان باید بعد از تاریخ شروع باشد.', true)
+    if (generating) return
+    setGenerating(true)
+    await run(async () => {
+      const result = await api.generateSlots(selectedId, from, to)
+      if (currentShop.current !== selectedId) return
+      setGenerated(previous => ({ date: from, count: result.created_count, revision: (previous?.revision || 0) + 1 }))
+      notify(`${result.created_count} نوبت ایجاد شد.`)
+    })
+    setGenerating(false)
+  }
+
+  async function addHoliday() {
+    if (!selectedId) return notify('ابتدا تعمیرگاهی را انتخاب کنید.', true)
+    const from = parseJalaliDate(holidayFrom)
+    const to = parseJalaliDate(holidayTo)
+    if (!from || !to) return notify('تاریخ شروع و پایان را به شمسی و با قالب ۱۴۰۴/۰۱/۰۱ وارد کنید.', true)
+    if (to < from) return notify('تاریخ پایان باید بعد از تاریخ شروع باشد.', true)
+    const dateList: string[] = []
+    const cursor = new Date(`${from}T00:00:00Z`)
+    const end = new Date(`${to}T00:00:00Z`)
+    while (cursor <= end) {
+      dateList.push(cursor.toISOString().slice(0, 10))
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
+    }
+    await run(async () => {
+      const created: Holiday[] = []
+      for (const date of dateList) {
+        created.push(await api.createHoliday(selectedId, date, holidayReason))
+      }
+      if (currentShop.current !== selectedId) return
+      setHolidays((current) => [...current, ...created].sort((a, b) => a.holiday_date.localeCompare(b.holiday_date)))
+      setHolidayFrom('')
+      setHolidayTo('')
+      setHolidayReason('')
+      notify(`${created.length} روز از تعطیلات ثبت شد.`)
+    })
+  }
+
+  async function checkAvailability(shopId: number) {
+    const from = parseJalaliDate(availabilityFrom)
+    const to = parseJalaliDate(availabilityTo)
+    if (!from || !to) return notify('بازهٔ تاریخ را به شمسی و با قالب ۱۴۰۵/۰۹/۱۶ وارد کنید.', true)
+    if (to < from) return notify('تاریخ پایان باید بعد از تاریخ شروع باشد.', true)
+    await run(async () => {
+      setAvailabilityShopId(shopId)
+      setAvailability(await api.availability(shopId, from, to))
+    })
+  }
+
+  const filteredMine = mine.filter((shop) => {
+    const query = mineQuery.trim()
+    return (!query || shop.name.includes(query)) && (!mineCity || String(shop.city_id) === mineCity)
+  })
+  if (!ready)
+    return (
+      <div className="app">
+        <main>در حال بارگذاری…</main>
+      </div>
+    )
+
+  if (!user && !preview) {
+    return (
+      <Auth
+        key={routePath}
+        signup={routePath === '/signup'}
+        navigate={navigate}
+        onAuthenticated={handleAuthenticated}
+      />
+    )
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <a className="brand" href="#dashboard">
+          <img src="/images/wrench-logo.png" alt="" />
+          مکامن
+        </a>
+        <div className="dashboard-heading"><strong>به مکامن خوش آمدید</strong></div>
+        <div className="search">
+          <span aria-hidden="true">⌕</span>
+          <input
+            type="search"
+            onKeyDown={event => { if (event.key === 'Enter') window.location.hash = 'directory' }}
+            value={directoryQuery}
+            onChange={(e) => setDirectoryQuery(e.target.value)}
+            placeholder="جستجو در تعمیرگاه‌ها و خدمات"
+            aria-label="جستجو"
+          />
+        </div>
+        <div className="topbar-popover">
+          <button
+            className="top-icon"
+            type="button"
+            aria-label={notifications.unreadCount ? 'اعلان‌های خوانده‌نشده ' + notifications.unreadCount : 'اعلان‌ها'}
+            aria-expanded={openPopover === 'notifications'}
+            onClick={() => setOpenPopover('notifications')}
+          >
+            <NotificationBell unreadCount={notifications.unreadCount} />
+          </button>
+        </div>
+        <div className="topbar-popover">
+          <button
+            className="top-icon profile-icon"
+            type="button"
+            aria-label="حساب کاربری"
+            aria-expanded={openPopover === 'profile'}
+            onClick={() => setOpenPopover('profile')}
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="8" r="3.5" />
+              <path d="M5 20v-1a7 7 0 0 1 14 0v1" />
+            </svg>
+          </button>
+        </div>
+      </header>
+      {openPopover && (
+        <Modal title={openPopover === 'profile' ? 'پروفایل' : 'اعلان‌ها'} onClose={() => setOpenPopover(null)}>
+          {openPopover === 'notifications' ? <Notifications source={notifications} /> : embedded ? <AccountPanel /> : (
+            <div className="form-stack">
+              <strong>{user?.first_name} {user?.last_name}</strong>
+              <p>{user?.phone}</p>
+              <button className="primary" onClick={handleLogout}>خروج از حساب</button>
+            </div>
+          )}
+        </Modal>
+      )}
+      {mapShop && <Modal title={mapShop.name} onClose={() => setMapShop(null)}>
+        <WorkshopMap position={[mapShop.latitude, mapShop.longitude]} readOnly onPick={() => {}} />
+      </Modal>}
+      <aside className="sidebar" aria-label="منوی مدیریت تعمیرگاه">
+        <div className="side-caption">مدیریت تعمیرگاه</div>
+        <nav className="nav">
+          {sections.map(([id, icon, title]) => {
+            const active = id === activeSection || (activeSection === 'edit' && id === 'my-workshops')
+            return <a key={id} href={'#' + id} className={active ? 'active' : ''} aria-current={active ? 'location' : undefined}>
+              <b><NavIcon name={icon} /></b>{title}
+            </a>
+          })}
+        </nav>
+        <div className="account">
+          <span className="account-avatar"><NavIcon name="user" /></span>
+          <strong>{user ? `${user.first_name} ${user.last_name}` : 'حساب نمایشی'}</strong>
+          <button type="button" className="account-profile-link" onClick={() => setOpenPopover('profile')}>مشاهده حساب کاربری</button>
+        </div>
+      </aside>
+      <main id="dashboard" ref={mainRef}>
+        <select className="manager-section-picker" aria-label="بخش مدیریت" value={activeSection}
+          onChange={event => { window.location.hash = event.target.value }}>
+          {activeSection === 'edit' && <option value="edit">ویرایش اطلاعات</option>}
+          {sections.map(([id, , title]) => <option key={id} value={id}>{title}</option>)}
+        </select>
+        {needsShop && (mine.length ? (
+          <label className="shop-switch">تعمیرگاه
+            <select value={selectedId ?? ''} onChange={event => setSelectedId(Number(event.target.value))}>
+              {mine.map(shop => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
+            </select>
+          </label>
+        ) : <p className="api-note">ابتدا <a href="#register">تعمیرگاه خود را ثبت کنید</a>.</p>)}
+        {activeSection === 'dashboard' && <>
+          <div className="heading-row">
+            <div>
+              <p className="hello">
+                {user ? `سلام، ${user.first_name} عزیز` : 'پیشنمایش رابط کاربری'}
+              </p>
+              <h1 className="page-title">مدیریت تعمیرگاه‌ها</h1>
+              <p className="intro">
+                اطلاعات، برنامهٔ کاری و تعطیلات هر تعمیرگاه را جداگانه مدیریت کنید.
+              </p>
+            </div>
+            <div className="heading-actions">
+              <a href="#register" className="primary" onClick={startNewShop}>
+                ＋ ثبت تعمیرگاه جدید
+              </a>
+              <a href="#my-workshops" className="secondary">
+                مشاهدهٔ تعمیرگاه‌های من
+              </a>
+            </div>
+          </div>
+          <section className="hero" aria-label="خلاصهٔ مدیریت">
+            <div>
+              <h2>همه‌چیز برای مدیریت تعمیرگاه‌ها در یک‌جا</h2>
+              <p>
+                هر تعمیرگاه تنظیمات، برنامهٔ هفتگی، ظرفیت نوبت و تعطیلات مستقل دارد. تغییرات برای
+                تعمیرگاهی ذخیره می‌شود که انتخاب کرده‌اید.
+              </p>
+              <div className="hero-actions">
+                <a className="primary" href="#register">
+                  افزودن تعمیرگاه
+                </a>
+                <a className="quiet" href="#schedule">
+                  تنظیم برنامهٔ کاری
+                </a>
+              </div>
+            </div>
+            <div className="hero-stat">
+              <div className="mini-stat">
+                <small>تعمیرگاه‌های من</small>
+                <strong>{mine.length}</strong>
+              </div>
+              <div className="mini-stat">
+                <small>تعطیلات ثبت‌شده</small>
+                <strong>{holidays.length}</strong>
+              </div>
+            </div>
+          </section>
+
+          <nav className="manager-shortcuts" aria-label="دسترسی سریع">
+            {sections.slice(1).map(([id, icon, title]) => <a key={id} href={'#' + id} className="card">
+              <NavIcon name={icon} />{title}
+            </a>)}
+          </nav>
+        </>}
+        {activeSection === 'my-workshops' && (
+          <section className="section" id="my-workshops">
+            <div className="section-head">
+              <div>
+                <h2>تعمیرگاه‌های من</h2>
+                <p>همهٔ تعمیرگاه‌هایی که با حساب شما ثبت شده‌اند.</p>
+              </div>
+              <a href="#register" className="secondary" onClick={startNewShop}>
+                ＋ تعمیرگاه جدید
+              </a>
+            </div>
+            <div className="toolbar card">
+              <div className="control searchbox">
+                <label htmlFor="mine-q">جستجو در تعمیرگاه‌های من</label>
+                <input
+                  id="mine-q"
+                  type="search"
+                  value={mineQuery}
+                  onChange={(e) => setMineQuery(e.target.value)}
+                  placeholder="نام تعمیرگاه"
+                />
+              </div>
+              <div className="control">
+                <label htmlFor="mine-city">فیلتر شهر</label>
+                <SearchablePicker
+                  id="mine-city"
+                  label="فیلتر شهر"
+                  options={cityOptions}
+                  value={mineCity}
+                  onChange={(value) => setMineCity(typeof value === 'string' ? value : '')}
+                  placeholder="جستجو یا انتخاب شهر"
+                  showAllOption={false}
+                />
+              </div>
+            </div>
+            <div className="workshop-grid">
+              {filteredMine.map((shop) => (
+                <article className="workshop-card card" key={shop.id}>
+                  <div className="workshop-cover">⌂</div>
+                  <div className="workshop-info">
+                    <h3 className="workshop-name">{shop.name}</h3>
+                    <span className={`status ${shop.is_active ? '' : 'inactive'}`}>
+                      <i className="dot" />
+                      {shop.is_active ? 'فعال' : 'غیرفعال'}
+                    </span>
+                    <p className="meta">
+                      ⌖ {cities.find((city) => city.id === shop.city_id)?.name ?? shop.city_id}،{' '}
+                      {shop.address}
+                    </p>
+                    <p className="meta" dir="ltr">
+                      ☎ {shop.phone}
+                    </p>
+                    <div className="chips">
+                      <span className="chip">
+                        {shop.owner.first_name} {shop.owner.last_name}
+                      </span>
+                      <span className="chip">{shop.specialty_ids.length} تخصص</span>
+                    </div>
+                  </div>
+                  <div className="card-bottom">
+                    <span className="deadline">
+                      مهلت تغییر نوبت: {shop.change_deadline_hours} ساعت
+                    </span>
+                    <div className="card-actions">
+                      <button className="secondary" onClick={() => chooseShop(shop, 'edit')}>
+                        ویرایش اطلاعات
+                      </button>
+                      <button className="primary" onClick={() => chooseShop(shop, 'schedule')}>
+                        مدیریت برنامه
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+              {filteredMine.length === 0 && (
+                <p className="api-note">
+                  {preview
+                    ? 'برای نمایش تعمیرگاه‌ها وارد حساب مدیر شوید.'
+                    : 'تعمیرگاهی یافت نشد. تعمیرگاه جدید ثبت کنید.'}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {activeSection === 'appointments' && selectedId !== null && (
+          <section className="section" id="appointments">
+            <ManagerBookings key={selectedId} shopId={selectedId} />
+          </section>
+        )}
+
+        {activeSection === 'reviews' && selectedId !== null && (
+          <section className="section" id="reviews">
+            <h2>نظرات مالکان خودرو</h2>
+            <WorkshopReviews key={selectedId} workshopId={selectedId} />
+          </section>
+        )}
+
+        {(activeSection === 'register' || (activeSection === 'edit' && selectedId !== null)) && (
+          <section className="section" id="register">
+            <div className="section-head">
+              <div>
+                <h2>ثبت یا ویرایش تعمیرگاه</h2>
+                <p>هر بار یک تعمیرگاه را انتخاب یا ثبت کنید؛ اطلاعات شعبه‌ها از هم جدا می‌ماند.</p>
+              </div>
+              <span className="chip">{activeSection === 'edit' && selected ? `ویرایش: ${selected.name}` : 'فرم تعمیرگاه'}</span>
+            </div>
+            <form
+              className="form-grid card"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void saveWorkshop()
+              }}
+            >
+              <div className="field">
+                <label htmlFor="shop-name">نام تعمیرگاه</label>
+                <input
+                  id="shop-name"
+                  value={form.name}
+                  onChange={(e) => updateForm('name', e.target.value)}
+                  required
+                  maxLength={150}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="shop-phone">شماره تماس</label>
+                <input
+                  id="shop-phone"
+                  type="tel"
+                  value={form.phone}
+                  onChange={(e) => updateForm('phone', e.target.value)}
+                  required
+                  dir="ltr"
+                  placeholder="02112345678"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="shop-city">شهر</label>
+                <SearchablePicker
+                  id="shop-city"
+                  label="شهر"
+                  options={cityOptions}
+                  value={form.city_id}
+                  onChange={(value) => updateForm('city_id', typeof value === 'string' ? value : '')}
+                  placeholder="نام شهر را جستجو کنید"
+                  showAllOption={false}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="change-deadline">مهلت تغییر یا لغو نوبت (ساعت)</label>
+                <input
+                  id="change-deadline"
+                  type="number"
+                  min="0"
+                  max="32767"
+                  value={form.change_deadline_hours}
+                  onChange={(e) => updateForm('change_deadline_hours', e.target.value)}
+                />
+              </div>
+              <div className="field full">
+                <label htmlFor="shop-address">نشانی</label>
+                <textarea
+                  id="shop-address"
+                  value={form.address}
+                  onChange={(e) => updateForm('address', e.target.value)}
+                  required
+                  maxLength={2000}
+                />
+              </div>
+              <div className="field full">
+                <label htmlFor="shop-description">دربارهٔ تعمیرگاه</label>
+                <textarea
+                  id="shop-description"
+                  value={form.description}
+                  onChange={(e) => updateForm('description', e.target.value)}
+                  maxLength={2000}
+                />
+              </div>
+              <div className="field full">
+                <span className="legend">موقعیت روی نقشه</span>
+                <WorkshopMap position={position} onPick={setPosition} />
+                <small>اگر نقطه‌ای انتخاب نشود، سرور مختصات را از نشانی پیدا می‌کند.</small>
+              </div>
+              <div className="field full">
+                <label htmlFor="shop-specialties">تخصص‌ها</label>
+                <SearchablePicker
+                  id="shop-specialties"
+                  label="تخصص‌ها"
+                  options={specialtyOptions}
+                  value={form.specialty_ids.map(String)}
+                  onChange={(value) => updateForm('specialty_ids', Array.isArray(value) ? value.map(Number) : [])}
+                  placeholder="تخصص را جستجو کنید و انتخاب کنید"
+                  multiple
+                  suggestFirst
+                  startsWithQuery
+                />
+              </div>
+              <div className="field-actions">
+                <button className="primary" type="submit">
+                  {activeSection === 'edit' ? 'ذخیرهٔ تغییرات' : 'ذخیرهٔ تعمیرگاه'}
+                </button>
+                <button
+                  className="quiet"
+                  type="button"
+                  onClick={() => {
+                    setForm(emptyForm)
+                    setPosition(null)
+                  }}
+                >
+                  پاک کردن فرم
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {activeSection === 'photos' && selectedId !== null && (
+          <section className="section" id="photos">
+            <div className="section-head">
+              <div>
+                <h2>تصاویر تعمیرگاه</h2>
+                <p>
+                  تصاویر به تعمیرگاه انتخاب‌شده تعلق دارند و مدیر میتواند کاور را تعیین یا حذف کند.
+                </p>
+              </div>
+              <span className="chip">{selected?.name ?? 'تعمیرگاهی انتخاب نشده'}</span>
+            </div>
+            <div className="photo-layout">
+              <div className="list-card card">
+                <h3>کاور تعمیرگاه</h3>
+                <div className="photo-hero">
+                  {selected?.images.find((image) => image.is_cover) ? (
+                    <img
+                      src={selected.images.find((image) => image.is_cover)!.url}
+                      alt="کاور تعمیرگاه"
+                    />
+                  ) : (
+                    <span className="photo-placeholder">
+                      <b>تصویر کاور تعمیرگاه</b>با بارگذاری تصویر، پیشنمایش اینجا نمایش داده میشود.
+                    </span>
+                  )}
+                  <span className="cover-label">کاور فعلی</span>
+                </div>
+                <div className="photo-grid">
+                  {selected?.images.map((image) => (
+                    <div className="photo-thumb" key={image.id}>
+                      <img src={image.url} alt="" />
+                      {image.is_cover && <span className="cover-label">کاور</span>}
+                      <button
+                        type="button"
+                        aria-label="حذف تصویر"
+                        onClick={() =>
+                          void run(async () => {
+                            await api.deleteImage(selected.id, image.id)
+                            await loadMine()
+                          })
+                        }
+                      >
+                        ×
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="انتخاب به عنوان کاور"
+                        style={{ right: 5, left: 'auto', color: 'var(--navy)' }}
+                        onClick={() =>
+                          void run(async () => {
+                            await api.setCover(selected.id, image.id)
+                            await loadMine()
+                          })
+                        }
+                      >
+                        ★
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="upload-card card">
+                <h3>بارگذاری تصویر</h3>
+                <label className="upload-drop">
+                  <b>تصویرهای تعمیرگاه را انتخاب کنید</b>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    onChange={(e) => void handleImages(e.target.files)}
+                  />
+                  <small>حداکثر ۱۰ تصویر، هر تصویر تا ۵ مگابایت؛ اولین تصویر کاور میشود.</small>
+                </label>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {activeSection === 'specialties' && selectedId !== null && (
+          <section className="section" id="specialties">
+            <h2>تخصص‌های تعمیرگاه</h2>
+            <div className="card specialty-editor">
+              <SearchablePicker id="specialty-editor" label="تخصص‌ها" options={specialtyOptions}
+                value={form.specialty_ids.map(String)} multiple suggestFirst startsWithQuery
+                placeholder="جستجو و انتخاب تخصص"
+                onChange={value => updateForm('specialty_ids', Array.isArray(value) ? value.map(Number) : [])} />
+              <button type="button" className="primary" onClick={() => void run(async () => {
+                if (!selectedId) return
+                await api.patch(selectedId, { specialty_ids: form.specialty_ids })
+                await loadMine()
+              }, 'تخصص‌ها ذخیره شدند.')}>ذخیرهٔ تخصص‌ها</button>
+            </div>
+          </section>
+        )}
+
+        {activeSection === 'schedule' && selectedId !== null && (
+          <section className="section" id="schedule">
+            {scheduleError ? <div className="vehicle-error">
+              <p role="alert" className="error">{scheduleError}</p>
+              <button className="secondary" onClick={() => setScheduleAttempt(n => n + 1)}>تلاش دوباره</button>
+            </div> : scheduleShopId === selectedId
+              ? <WeeklySchedule key={selectedId} days={days} onSave={saveSchedule} />
+              : <p className="api-note">در انتظار دریافت برنامهٔ تعمیرگاه…</p>}
+          </section>
+        )}
+
+        {activeSection === 'slots' && selectedId !== null && (
+          <section className="section" id="slots">
+            <div className="section-head">
+              <div>
+                <h2>ساخت نوبت‌های تقویمی</h2>
+                <p>از برنامهٔ هفتگی تعمیرگاه، نوبت‌های تاریخ‌دار را برای یک بازه ایجاد کنید.</p>
+              </div>
+            </div>
+            <div className="range-card card">
+              <div className="control">
+                <label htmlFor="slot-from">از تاریخ</label>
+                <input
+                  id="slot-from"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={10}
+                  placeholder="۱۴۰۵/۰۹/۱۶"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(jalaliInput(e.target.value))}
+                />
+              </div>
+              <div className="control">
+                <label htmlFor="slot-to">تا تاریخ</label>
+                <input
+                  id="slot-to"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={10}
+                  placeholder="۱۴۰۵/۰۹/۱۶"
+                  value={toDate}
+                  onChange={(e) => setToDate(jalaliInput(e.target.value))}
+                />
+              </div>
+              <button className="primary" type="button" disabled={generating} onClick={() => void generate()}>
+                ساخت نوبت‌ها
+              </button>
+              {generated && <div className="range-result"><strong>{generated.count}</strong> نوبت جدید</div>}
+            </div>
+            <DatedSlots key={String(selectedId) + ':' + (generated?.revision ?? 0)}
+              shopId={selectedId} initialDate={generated?.date} />
+          </section>
+        )}
+
+        {activeSection === 'holidays' && selectedId !== null && (
+          <section className="section" id="holidays">
+            <div className="section-head">
+              <div>
+                <h2>تعطیلات تعمیرگاه</h2>
+                <p>تعطیلات را بخوانید، ثبت یا حذف کنید.</p>
+              </div>
+            </div>
+            <div className="section-grid">
+              <div className="form-grid card" style={{ alignContent: 'start' }}>
+                <div className="field">
+                  <label htmlFor="holiday-from">از تاریخ (شمسی)</label>
+                  <input
+                    id="holiday-from"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    placeholder="۱۴۰۴/۰۱/۰۱"
+                    value={holidayFrom}
+                    onChange={(e) => setHolidayFrom(jalaliInput(e.target.value))}
+                    aria-describedby="holiday-date-help"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="holiday-to">تا تاریخ (شمسی)</label>
+                  <input
+                    id="holiday-to"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    placeholder="۱۴۰۴/۰۱/۰۱"
+                    value={holidayTo}
+                    onChange={(e) => setHolidayTo(jalaliInput(e.target.value))}
+                    aria-describedby="holiday-date-help"
+                  />
+                </div>
+                <small className="field full" id="holiday-date-help">تاریخ‌های بازه با قالب سال/ماه/روز شمسی وارد شوند.</small>
+                <div className="field full">
+                  <label htmlFor="holiday-reason">علت یا توضیح</label>
+                  <input
+                    id="holiday-reason"
+                    maxLength={200}
+                    value={holidayReason}
+                    onChange={(e) => setHolidayReason(e.target.value)}
+                  />
+                </div>
+                <div className="field-actions">
+                  <button className="primary" type="button" onClick={() => void addHoliday()}>
+                    ثبت تعطیلات
+                  </button>
+                </div>
+              </div>
+              <div className="list-card card">
+                <h3>تعطیلات ثبت‌شده</h3>
+                <div className="holiday-list">
+                  {holidays.map((holiday) => (
+                    <article className="holiday card" key={holiday.id}>
+                      <div className="datebox">
+                        <strong>{jalaliDay(holiday.holiday_date)}</strong>
+                        <small>{formatDate(holiday.holiday_date)}</small>
+                      </div>
+                      <div>
+                        <h4>تعطیلات تعمیرگاه</h4>
+                        <p>{holiday.reason ?? 'بدون توضیح'}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void run(async () => {
+                            if (!selectedId) throw new Error('ابتدا تعمیرگاهی را انتخاب کنید.')
+                            await api.deleteHoliday(selectedId, holiday.id)
+                            setHolidays((current) => current.filter((row) => row.id !== holiday.id))
+                          })
+                        }
+                      >
+                        حذف
+                      </button>
+                    </article>
+                  ))}
+                  {holidays.length === 0 && <p className="api-note">تعطیلات ثبت‌شده‌ای وجود ندارد.</p>}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {activeSection === 'directory' && (
+          <section className="section" id="directory">
+            <div className="section-head">
+              <div>
+                <h2>فهرست عمومی تعمیرگاه‌ها</h2>
+                <p>همهٔ کاربران تعمیرگاه‌های فعال را می‌بینند.</p>
+              </div>
+              <span className="chip">نمایش عمومی</span>
+            </div>
+            <div className="toolbar card">
+              <div className="control searchbox">
+                <label htmlFor="directory-q">نام تعمیرگاه</label>
+                <input
+                  id="directory-q"
+                  type="search"
+                  value={directoryQuery}
+                  onChange={(e) => setDirectoryQuery(e.target.value)}
+                />
+              </div>
+              <div className="control">
+                <label htmlFor="directory-city">شهر</label>
+                <SearchablePicker
+                  id="directory-city"
+                  label="شهر"
+                  options={cityOptions}
+                  value={directoryCity}
+                  onChange={(value) => setDirectoryCity(typeof value === 'string' ? value : '')}
+                  placeholder="جستجو یا انتخاب شهر"
+                  showAllOption={false}
+                />
+              </div>
+              <div className="control">
+                <label htmlFor="directory-specialty">تخصص</label>
+                <SearchablePicker
+                  id="directory-specialty"
+                  label="تخصص"
+                  options={specialtyOptions}
+                  value={directorySpecialty}
+                  onChange={(value) => setDirectorySpecialty(typeof value === 'string' ? value : '')}
+                  placeholder="جستجو یا انتخاب تخصص"
+                  suggestFirst
+                  startsWithQuery
+                />
+              </div>
+              <div className="control">
+                <label htmlFor="directory-sort">مرتبسازی</label>
+                <select
+                  id="directory-sort"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                >
+                  <option value="id">شناسه</option>
+                  <option value="name">نام</option>
+                  <option value="city_id">شهر</option>
+                </select>
+              </div>
+              <button className="secondary" type="button" onClick={() => void run(loadDirectory)}>
+                اعمال فیلتر
+              </button>
+            </div>
+            <div className="toolbar card">
+              <div className="control">
+                <label htmlFor="availability-from">نوبت از تاریخ</label>
+                <input
+                  id="availability-from"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={10}
+                  placeholder="۱۴۰۵/۰۹/۱۶"
+                  value={availabilityFrom}
+                  onChange={(e) => setAvailabilityFrom(jalaliInput(e.target.value))}
+                />
+              </div>
+              <div className="control">
+                <label htmlFor="availability-to">تا تاریخ</label>
+                <input
+                  id="availability-to"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={10}
+                  placeholder="۱۴۰۵/۰۹/۱۶"
+                  value={availabilityTo}
+                  onChange={(e) => setAvailabilityTo(jalaliInput(e.target.value))}
+                />
+              </div>
+              <span className="help">برای هر تعمیرگاه، دکمهٔ بررسی زمان‌ها را بزنید.</span>
+            </div>
+            <div className="table-wrap card">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>تعمیرگاه</th>
+                    <th>شهر و نشانی</th>
+                    <th>مدیر</th>
+                    <th>تخصص‌ها</th>
+                    <th>نقشه</th>
+                    <th>زمان‌ها</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {directory.map((shop) => (
+                    <tr key={shop.id}>
+                      <td>
+                        <span className="status">
+                          <i className="dot" />
+                          فعال
+                        </span>
+                        <div className="workshop-name">{shop.name}</div>
+                      </td>
+                      <td>
+                        {cities.find((city) => city.id === shop.city_id)?.name ?? shop.city_id} ·{' '}
+                        {shop.address}
+                      </td>
+                      <td>
+                        {shop.owner.first_name} {shop.owner.last_name}
+                      </td>
+                      <td>
+                        {shop.specialty_ids.map((id) => (
+                          <span className="chip" key={id}>
+                            {specialties.find((specialty) => specialty.id === id)?.name ?? id}
+                          </span>
+                        ))}
+                      </td>
+                      <td>
+                        <button className="secondary" onClick={() => setMapShop(shop)}>نمایش</button>
+                      </td>
+                      <td>
+                        <button
+                          className="quiet"
+                          type="button"
+                          onClick={() => void checkAvailability(shop.id)}
+                        >
+                          بررسی زمان‌ها
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {availabilityShopId && (
+              <div className="availability">
+                {availability.map((slot) => (
+                  <div
+                    className={`availability-item ${slot.availability === 'FULL' ? 'full' : ''}`}
+                    key={slot.slot_id}
+                  >
+                    <small>{formatDate(slot.slot_date)}</small>
+                    <strong>
+                      {slot.start_time}–{slot.end_time}
+                    </strong>
+                    <span>{slot.availability === 'OPEN' ? 'ظرفیت دارد' : 'تکمیل ظرفیت'}</span>
+                  </div>
+                ))}
+                {availability.length === 0 && (
+                  <p className="api-note">نوبتی در بازهٔ انتخاب‌شده یافت نشد.</p>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+      </main>
+      {message && <div className={`toast ${message.error ? 'error' : ''}`}>{message.text}</div>}
+    </div>
   )
 }
 
