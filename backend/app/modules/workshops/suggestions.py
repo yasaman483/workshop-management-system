@@ -12,15 +12,17 @@ Ranking (no invented thresholds or scores):
     distance_km is null.
 Read-only: nothing is created, reserved or modified.
 """
+
 from dataclasses import dataclass
 from datetime import date, datetime, time
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session
 
 from app.modules.workshops.availability import BookableSlot, find_bookable_slots
 from app.modules.workshops.geo import haversine_km, is_valid_coordinate
-from app.modules.workshops.models import Workshop, WorkshopSpecialty
+from app.modules.workshops.models import Workshop
+
+from .queries import active_workshops
 
 
 @dataclass(frozen=True)
@@ -52,24 +54,10 @@ def suggest_workshops(
     if origin is not None and not is_valid_coordinate(*origin):
         raise ValueError("Invalid origin coordinates")
 
-    stmt = (
-        select(Workshop)
-        .where(Workshop.is_active.is_(True))
-        .options(joinedload(Workshop.manager), selectinload(Workshop.images),
-                 selectinload(Workshop.specialty_links))
-    )
-    if city_ids:
-        stmt = stmt.where(Workshop.city_id.in_(city_ids))
-    if specialty_ids:
-        stmt = stmt.where(
-            Workshop.id.in_(
-                select(WorkshopSpecialty.shop_id).where(
-                    WorkshopSpecialty.specialty_id.in_(specialty_ids)
-                )
-            )
-        )
+    stmt = active_workshops(city_ids, specialty_ids)
     shops = [
-        shop for shop in db.scalars(stmt).unique()
+        shop
+        for shop in db.scalars(stmt).unique()
         if is_valid_coordinate(shop.latitude, shop.longitude)
     ]
 
@@ -77,7 +65,8 @@ def suggest_workshops(
     for shop in shops:
         distances[shop.id] = (
             haversine_km(origin[0], origin[1], shop.latitude, shop.longitude)
-            if origin is not None else None
+            if origin is not None
+            else None
         )
     if max_distance_km is not None and origin is not None:
         shops = [s for s in shops if distances[s.id] <= max_distance_km]

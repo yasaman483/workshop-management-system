@@ -1,12 +1,13 @@
 ﻿import enum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
-    Identity,
     BigInteger,
     CheckConstraint,
     Computed,
     Enum,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     String,
@@ -19,6 +20,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.db.types import UTCDateTime
+
+if TYPE_CHECKING:
+    from app.modules.auth.models import User
 
 
 BigIntPK = BigInteger().with_variant(Integer, "sqlite")

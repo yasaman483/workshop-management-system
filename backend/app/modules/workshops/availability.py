@@ -14,9 +14,9 @@ A slot is bookable only when ALL of the following hold:
 This module only reads data. Booking itself still enforces capacity under a
 row lock and a database trigger (see bookings.service / fn_guard_slot_capacity).
 """
+
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -30,7 +30,7 @@ from app.modules.workshops.models import (
     WorkshopWorkingDay,
 )
 
-TEHRAN = ZoneInfo("Asia/Tehran")
+from ..bookings.timing import TEHRAN, slot_start
 
 
 def iran_weekday(day: date) -> int:
@@ -121,7 +121,7 @@ def find_bookable_slots(
         window = hours.get((slot.shop_id, iran_weekday(slot.slot_date)))
         if window is None or slot.start_time < window[0] or slot.end_time > window[1]:
             continue
-        if datetime.combine(slot.slot_date, slot.start_time, tzinfo=TEHRAN) <= now:
+        if slot_start(slot) <= now:
             continue
         if slot.capacity - booked_count <= 0:
             continue

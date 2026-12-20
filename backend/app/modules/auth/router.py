@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
-from app.modules.auth import service
+from app.core.config import settings
+from app.db.session import get_db
+from app.modules.auth import account, service
 from app.modules.auth.dependencies import get_current_user
 from app.modules.auth.exceptions import (
     AccountDisabledError,
@@ -11,14 +13,17 @@ from app.modules.auth.exceptions import (
     PhoneAlreadyExistsError,
 )
 from app.modules.auth.models import User
-from app.modules.auth.schemas import TokenResponse, UserLogin, UserRegister, UserResponse
-from app.core.config import settings
-from app.db.session import get_db
+from app.modules.auth.schemas import (
+    TokenResponse,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 REFRESH_COOKIE = "refresh_token"
-COOKIE_PATH = "/auth"  
+COOKIE_PATH = "/auth"
 
 
 def _set_refresh_cookie(response: Response, token: str) -> None:
@@ -98,7 +103,6 @@ def logout(
 def me(user: User = Depends(get_current_user)):
     return user
 
-from . import account
 
 router.include_router(account.router)
 
@@ -110,9 +114,6 @@ def complete(data: account.Reset, response: Response, db: Session = Depends(get_
         raise HTTPException(422, "Choose a different password")
     account.invalidate(db, user)
     user.password_hash = service.hash_password(data.new_password)
-    user.failed_login_count = 0
-    user.locked_until = None
-    user.last_login_at = service.utcnow()
-    pair = service._issue_tokens(db, user)
+    pair = service.finish_login(db, user, service.utcnow())
     _set_refresh_cookie(response, pair.refresh_token)
     return TokenResponse(access_token=pair.access_token)

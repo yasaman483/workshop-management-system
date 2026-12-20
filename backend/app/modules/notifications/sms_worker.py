@@ -1,7 +1,6 @@
 import logging
 import random
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
 
@@ -17,13 +16,10 @@ from app.modules.notifications.models import (
 from app.modules.notifications.smsir import SMSSendError, send_sms
 from app.modules.workshops.models import TimeSlot
 
-logger = logging.getLogger(__name__)
+from ..bookings.timing import slot_start
+from .events import EVENT_TYPES
 
-EVENT_TYPES = (
-    NotificationType.APPOINTMENT_BOOKED,
-    NotificationType.APPOINTMENT_RESCHEDULED,
-    NotificationType.APPOINTMENT_CANCELLED,
-)
+logger = logging.getLogger(__name__)
 
 
 def is_current_message(db, notification: Notification | None) -> bool:
@@ -34,13 +30,16 @@ def is_current_message(db, notification: Notification | None) -> bool:
     if appointment is None:
         return False
 
-    latest_event_id = db.scalar(
-        select(func.max(Notification.id)).where(
-            Notification.appointment_id == appointment.id,
-            Notification.user_id == notification.user_id,
-            Notification.type.in_(EVENT_TYPES),
+    latest_event_id = (
+        db.scalar(
+            select(func.max(Notification.id)).where(
+                Notification.appointment_id == appointment.id,
+                Notification.user_id == notification.user_id,
+                Notification.type.in_(EVENT_TYPES),
+            )
         )
-    ) or 0
+        or 0
+    )
 
     if notification.type == NotificationType.APPOINTMENT_REMINDER:
         if appointment.status != AppointmentStatus.BOOKED:
@@ -56,12 +55,7 @@ def is_current_message(db, notification: Notification | None) -> bool:
         if slot is None:
             return False
 
-        slot_start = datetime.combine(
-            slot.slot_date,
-            slot.start_time,
-            tzinfo=ZoneInfo("Asia/Tehran"),
-        )
-        return slot_start > datetime.now(timezone.utc)
+        return slot_start(slot) > datetime.now(timezone.utc)
 
     if notification.type not in EVENT_TYPES:
         return False
@@ -122,19 +116,12 @@ def process_one_sms(sms_id: int) -> None:
         except SMSSendError as exc:
             sms.last_error = exc.code
 
-            if (
-                exc.retryable
-                and sms.attempt_count < settings.SMS_MAX_ATTEMPTS
-            ):
-                delay = settings.SMS_RETRY_DELAY_SECONDS * (
-                    2 ** (sms.attempt_count - 1)
-                )
+            if exc.retryable and sms.attempt_count < settings.SMS_MAX_ATTEMPTS:
+                delay = settings.SMS_RETRY_DELAY_SECONDS * (2 ** (sms.attempt_count - 1))
                 delay += random.uniform(0, delay * 0.1)
 
                 sms.status = SMSStatus.PENDING
-                sms.next_attempt_at = datetime.now(timezone.utc) + timedelta(
-                    seconds=delay
-                )
+                sms.next_attempt_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
         else:
             sms.status = SMSStatus.SENT
             sms.provider_message_id = message_id

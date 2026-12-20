@@ -5,8 +5,10 @@ class UserNotFoundError(Exception):
 class CannotDeactivateSelfError(Exception):
     pass
 
+
 class WorkshopNotFoundError(Exception):
     pass
+
 
 class SpecialtyNotFoundError(Exception):
     pass
@@ -18,6 +20,7 @@ class SpecialtyNameTakenError(Exception):
 
 class SpecialtyInUseError(Exception):
     pass
+
 
 class BrandNotFoundError(Exception):
     pass
@@ -42,5 +45,18 @@ class ModelNameTakenError(Exception):
 class ModelInUseError(Exception):
     pass
 
+
 class CannotDeactivateFixedAdminError(Exception):
+    pass
+
+
+class ReportNotFoundError(Exception):
+    pass
+
+
+class ReportAlreadyResolvedError(Exception):
+    pass
+
+
+class AdminEditForbiddenError(Exception):
     pass
