@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 # specialty catalogue
 # ---------------------------------------------------------------------------
 
-def test_specialty_defaults_to_active(db: Session, make_specialty) -> None:
+def test_specialty_defaults_to_active(db: Session, make_specialty, unique_name) -> None:
     specialty_id = make_specialty("مکانیکی")
 
     row = db.execute(
@@ -21,7 +21,7 @@ def test_specialty_defaults_to_active(db: Session, make_specialty) -> None:
         {"id": specialty_id},
     ).mappings().one()
 
-    assert row["name"] == "مکانیکی"
+    assert row["name"] == unique_name("مکانیکی")
     assert row["is_active"] is True
 
 
@@ -224,25 +224,28 @@ def test_deleting_a_specialty_in_use_is_blocked(
         )
 
 
-def test_specialty_has_no_self_service_link_to_inactive_shops(
-    db: Session, make_specialty
+def test_inactive_specialty_keeps_link_but_is_excluded_from_listing(
+    db: Session, shop: int, make_specialty
 ) -> None:
-    """A deactivated specialty is still linked; filtering is a query concern.
-
-    The schema deliberately keeps historical links, so the 'active services'
-    listing must filter on specialty.is_active itself.
-    """
-    specialty_id = make_specialty("تعلیق‌شده", is_active=False)
-
+    specialty_id = make_specialty("تعلیق‌شده")
+    params = {"shop": shop, "id": specialty_id}
     db.execute(
-        text("UPDATE specialty SET is_active = FALSE WHERE id = :id"),
-        {"id": specialty_id},
+        text("INSERT INTO workshop_specialty (shop_id, specialty_id) VALUES (:shop, :id)"),
+        params,
     )
+    db.execute(text("UPDATE specialty SET is_active = FALSE WHERE id = :id"), params)
 
-    active = db.execute(
-        text("SELECT count(*) FROM specialty WHERE is_active"),
-    ).scalar_one()
+    linked, active = db.execute(
+        text("""
+            SELECT count(*), count(*) FILTER (WHERE s.is_active)
+              FROM workshop_specialty ws
+              JOIN specialty s ON s.id = ws.specialty_id
+             WHERE ws.shop_id = :shop AND s.id = :id
+        """),
+        params,
+    ).one()
 
+    assert linked == 1
     assert active == 0
 
 
@@ -252,7 +255,7 @@ def test_specialty_has_no_self_service_link_to_inactive_shops(
 
 def test_workshops_can_be_filtered_by_specialty(
     db: Session, shop: int, make_workshop, make_user, make_province, make_city,
-    make_specialty,
+    make_specialty, unique_name,
 ) -> None:
     """R4.2 — search workshops by specialty."""
     province_id = make_province("استان-فیلتر-تخصص")
@@ -279,7 +282,7 @@ def test_workshops_can_be_filtered_by_specialty(
              ORDER BY w.id
             """
         ),
-        {"name": "مکانیکی"},
+        {"name": unique_name("مکانیکی")},
     ).scalars().all()
 
     assert rows == [shop]
@@ -287,7 +290,7 @@ def test_workshops_can_be_filtered_by_specialty(
 
 
 def test_specialty_list_of_a_workshop_returns_names(
-    db: Session, shop: int, make_specialty
+    db: Session, shop: int, make_specialty, unique_name
 ) -> None:
     for name in ("برق خودرو", "مکانیکی"):
         specialty_id = make_specialty(name)
@@ -312,4 +315,4 @@ def test_specialty_list_of_a_workshop_returns_names(
         {"shop_id": shop},
     ).scalars().all()
 
-    assert names == ["برق خودرو", "مکانیکی"]
+    assert names == [unique_name("برق خودرو"), unique_name("مکانیکی")]
