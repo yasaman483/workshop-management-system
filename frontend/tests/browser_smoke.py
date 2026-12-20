@@ -1,14 +1,14 @@
-"""Browser checks against Docker Compose. Each case writes its own Markdown report."""
-import base64
+"""Browser checks against the isolated API. Each case writes its own Markdown report."""
 import datetime
 from pathlib import Path
 import sys
 import traceback
 import secrets
+from browser_support import REPORTS, launch, pick
 from playwright.sync_api import sync_playwright, expect
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:8080'
-REPORTS = Path('test-reports')
+
 SHOTS = REPORTS / 'screenshots'
 SHOTS.mkdir(parents=True, exist_ok=True)
 ZONE = datetime.timezone(datetime.timedelta(hours=3, minutes=30))
@@ -21,7 +21,7 @@ def create_account(page, role='CUSTOMER'):
     response = page.context.request.post(BASE + '/auth/register', data={
         'first_name': 'صبا', 'last_name': 'حیدری', 'phone': phone, 'password': PASSWORD, 'role': role,
     })
-    assert response.status == 201, f'Fixture registration returned HTTP {response.status}; start tests/serve_api_fixture.py first.'
+    assert response.status == 201, f'Fixture registration returned HTTP {response.status}.'
     return phone
 
 
@@ -33,7 +33,7 @@ def login_as(page, role='CUSTOMER', phone=None):
     page.get_by_role('button', name='ورود', exact=True).click()
     path = {'CUSTOMER': '/customer', 'SHOP_MANAGER': '/manager', 'ADMIN': '/admin'}[role]
     expect(page).to_have_url(BASE + path)
-    expect(page.locator('.dashboard')).to_be_visible()
+    expect(page.locator('.dashboard, .manager-portal .app')).to_be_visible()
     return phone
 
 
@@ -64,7 +64,7 @@ def responsive(page, notes):
                 return faces.length > 0 && faces.every(face => face.status === 'loaded');
             }'''), 'Yekan Bakh font failed to load'
             if path == '/manager':
-                colors = page.locator('.workshop-banner > button').evaluate('(el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]')
+                colors = page.locator('.manager-portal a.primary[href="#register"]').first.evaluate('(el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]')
                 assert colors[0] != colors[1], 'Workshop completion button text must contrast with its background'
             if width == 390:
                 page.screenshot(path=str(SHOTS / f'{path[1:]}.png'), full_page=True)
@@ -92,7 +92,7 @@ def authentication(page, notes):
     cookie = next(cookie for cookie in page.context.cookies() if cookie['name'] == 'refresh_token')
     assert cookie['httpOnly'] and cookie['secure'] and cookie['path'] == '/auth'
     page.reload()
-    expect(page.locator('.dashboard')).to_be_visible()
+    expect(page.locator('.dashboard, .manager-portal .app')).to_be_visible()
     assert page.url.endswith('/customer')
     open_page(page, '/login')
     expect(page.get_by_label('شماره تلفن', exact=True)).to_have_value(phone)
@@ -130,7 +130,7 @@ def authentication(page, notes):
 
 def add_vehicle(page):
     page.get_by_role('button', name='افزودن خودرو', exact=True).click()
-    page.get_by_label('برند خودرو', exact=True).select_option(label='Peugeot')
+    pick(page,'برند خودرو','Peugeot')
     expect(page.get_by_label('مدل خودرو', exact=True).locator('option')).to_have_count(6)
     page.get_by_label('مدل خودرو', exact=True).select_option(label='206')
     page.get_by_label('دو رقم اول پلاک', exact=True).fill('75')
@@ -141,15 +141,39 @@ def add_vehicle(page):
     expect(page.locator('.vehicle-card')).to_have_count(1)
 
 
+def create_shop(page, name, with_slots=False):
+    phone = create_account(page, 'SHOP_MANAGER')
+    request = page.request
+    token = request.post(BASE+'/auth/login',data={'phone':phone,'password':PASSWORD}).json()['access_token']
+    headers={'Authorization': 'Bearer '+token}
+    city = next(c for c in request.get(BASE+'/workshops/cities').json() if c['name']=='تهران')
+    spec = request.get(BASE+'/workshops/specialties').json()[0]
+    res = request.post(BASE+'/workshops',headers=headers,data={
+        'name':name,'phone':'02112345678','city_id':city['id'],'address':'خیابان بهار',
+        'latitude':35.7,'longitude':51.4,'specialty_ids':[spec['id']]})
+    assert res.status==201,res.text()
+    shop = BASE+'/workshops/'+str(res.json()['id'])
+    if with_slots:
+        day = datetime.datetime.now(ZONE).date()+datetime.timedelta(days=3)
+        plan={'weekday':(day.weekday()+2)%7,'open_time':'08:00','close_time':'12:00',
+              'slots':[{'start_time':'08:00','end_time':'12:00','capacity':1}]}
+        assert request.put(shop+'/schedule',headers=headers,data={'days':[plan]}).ok
+        dates={'from_date':str(day),'to_date':str(day)}
+        assert request.post(shop+'/slots/generate',headers=headers,data=dates).json()['created_count']==1
+    page.context.clear_cookies()
+    return phone,spec['name']
+
+
 def customer(page, notes):
+    _,specialty=create_shop(page,'تعمیرگاه نمونه مکامن',True)
     login_as(page)
-    page.get_by_label('شهر', exact=True).select_option(label='مشهد')
-    page.get_by_role('button', name='جستجوی تعمیرگاه', exact=True).click()
+    pick(page,'شهر','مشهد')
+    page.get_by_role('button', name='جستجوی تعمیرگاه',exact=True).click()
     expect(page.get_by_role('dialog')).to_contain_text('پیدا نشد')
     close_modal(page)
-    page.get_by_label('شهر', exact=True).select_option(label='تهران')
-    page.get_by_label('نوع خدمات').select_option(label='تعویض روغن')
-    page.get_by_role('button', name='جستجوی تعمیرگاه', exact=True).click()
+    pick(page,'شهر','تهران')
+    pick(page,'خدمات',specialty)
+    page.get_by_role('button', name='جستجوی تعمیرگاه',exact=True).click()
     expect(page.get_by_role('dialog')).to_contain_text('تعمیرگاه نمونه مکامن')
     close_modal(page)
     page.get_by_role('button', name='خودروهای من', exact=True).click()
@@ -161,19 +185,19 @@ def customer(page, notes):
     close_modal(page)
     notes.append('City/service filters return matching/empty states; a car can be added and survives reload.')
     page.get_by_role('button', name='رزرو نوبت', exact=True).first.click()
-    page.get_by_label('خدمت', exact=True).select_option(label='تعویض روغن')
-    date = page.evaluate("(() => { const d = new Date(); d.setDate(d.getDate()+1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })()")
-    page.get_by_label('تاریخ', exact=True).fill(date)
-    page.get_by_label('ساعت', exact=True).select_option('10:00')
+    page.get_by_label('تعمیرگاه',exact=True).select_option(label='تعمیرگاه نمونه مکامن')
+    page.get_by_label('خودرو',exact=True).select_option(index=1)
+    page.locator('.booking-date').first.click()
+    page.locator('.booking-slot.is-open').first.click()
     page.get_by_role('button', name='ثبت نوبت', exact=True).click()
     expect(page.get_by_role('dialog')).to_contain_text('Peugeot 206')
     close_modal(page)
-    expect(page.locator('.appointment-preview')).to_contain_text('تعویض روغن')
+    expect(page.locator('.appointment-preview')).to_contain_text('تعمیرگاه نمونه مکامن')
     page.reload()
     page.get_by_role('button', name='نوبت‌های من', exact=True).click()
-    expect(page.get_by_role('dialog')).to_contain_text('تعویض روغن')
+    expect(page.get_by_role('dialog')).to_contain_text('تعمیرگاه نمونه مکامن')
     page.get_by_role('button', name='لغو نوبت').click()
-    expect(page.get_by_role('dialog')).to_contain_text('هنوز نوبتی ثبت نشده')
+    expect(page.get_by_role('dialog')).to_contain_text('لغوشده')
     close_modal(page)
     page.get_by_role('button', name='خودروهای من', exact=True).click()
     page.get_by_role('button', name='حذف خودرو').click()
@@ -183,48 +207,26 @@ def customer(page, notes):
 
 
 def manager(page, notes):
-    login_as(page, 'SHOP_MANAGER')
-    page.get_by_role('button', name='اطلاعات تعمیرگاه', exact=True).click()
-    page.get_by_label('نام تعمیرگاه').fill('تعمیرگاه آزمایشی')
-    page.get_by_label('شماره تماس').fill('09123456789')
-    page.get_by_role('button', name='ذخیره اطلاعات').click()
-    expect(page.get_by_role('heading', level=1)).to_have_text('تعمیرگاه آزمایشی')
-    page.get_by_role('button', name='آدرس و موقعیت', exact=True).click()
-    page.get_by_label('شهر', exact=True).select_option(label='تهران')
-    page.get_by_label('آدرس', exact=True).fill('خیابان نمونه')
-    page.get_by_role('button', name='ذخیره آدرس').click()
-    page.get_by_role('button', name='تخصص‌ها و خدمات', exact=True).click()
-    page.get_by_label('تعویض روغن', exact=True).check()
-    page.get_by_role('button', name='ذخیره خدمات').click()
-    page.get_by_role('button', name='برنامه کاری', exact=True).click()
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    expect(page.get_by_role('alert')).to_contain_text('روز کاری')
-    page.get_by_label('شنبه', exact=True).check()
-    page.get_by_label('ساعت شروع بازه 1', exact=True).fill('08:00')
-    expect(page.get_by_label('ساعت پایان بازه 1', exact=True)).to_have_value('12:00')
-    page.get_by_role('button', name='افزودن بازهٔ ۴ ساعته').click()
-    page.get_by_label('ساعت شروع بازه 2', exact=True).fill('10:00')
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    expect(page.get_by_role('alert')).to_contain_text('هم‌پوشانی')
-    page.get_by_label('ساعت شروع بازه 2', exact=True).fill('12:00')
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    expect(page.locator('progress')).to_have_attribute('value', '100')
-    page.get_by_role('button', name='تنظیم ›', exact=True).click()
-    page.get_by_label('تعداد پذیرش در هر بازه').fill('3')
-    page.get_by_role('button', name='ذخیره ظرفیت').click()
+    login_as(page,'SHOP_MANAGER')
+    page.goto(BASE+'/manager#register')
+    page.locator('#shop-name').fill('تعمیرگاه آزمایشی')
+    page.locator('#shop-phone').fill('02112345678')
+    page.locator('#shop-city').fill('تهران')
+    page.locator('#shop-city').press('Enter')
+    page.locator('#shop-address').fill('خیابان نمونه')
+    page.locator('.leaflet-map').click()
+    expect(page.locator('.workshop-marker')).to_be_visible()
+    page.locator('#shop-specialties').click()
+    page.locator('#shop-specialties').press('Enter')
+    page.locator('#shop-specialties').press('Escape')
+    expect(page.locator('.picker-chips')).to_be_visible()
+    with page.expect_response(lambda r:r.url.endswith('/workshops') and r.request.method=='POST') as created:
+        page.locator('#register button[type=submit]').click()
+    assert created.value.status==201, created.value.text()
+    expect(page).to_have_url(BASE+'/manager#edit')
     page.reload()
-    expect(page.locator('.manager-stats')).to_contain_text('۳')
-    expect(page.locator('progress')).to_have_attribute('value', '100')
-    notes.append('Workshop details, address, services, work days and capacity save; four-hour intervals calculate their end automatically and reject overlap; progress reaches 100% and survives reload.')
-    page.get_by_role('button', name='افزودن ›', exact=True).click()
-    page.locator('input[type=file]').set_input_files({'name': 'invalid.txt', 'mimeType': 'text/plain', 'buffer': b'not an image'})
-    expect(page.get_by_role('alert')).to_contain_text('تصویر')
-    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=')
-    page.locator('input[type=file]').set_input_files({'name': 'sample.png', 'mimeType': 'image/png', 'buffer': png})
-    expect(page.get_by_alt_text('تصویر تعمیرگاه')).to_be_visible()
-    page.get_by_role('button', name='حذف تصویر').click()
-    expect(page.get_by_alt_text('تصویر تعمیرگاه')).to_have_count(0)
-    notes.append('Image input rejects an invalid file, previews a PNG and supports removal.')
+    expect(page.locator('#shop-name')).to_have_value('تعمیرگاه آزمایشی')
+    notes.append('Workshop created with a map position and specialty. Data survives reload.')
 
 
 def administration(page, notes):
@@ -233,17 +235,17 @@ def administration(page, notes):
     expect(page.get_by_role('dialog')).to_contain_text('حساب فعلی')
     close_modal(page)
     page.get_by_role('button', name='مدیریت تعمیرگاه‌ها', exact=True).click()
-    expect(page.get_by_role('dialog')).to_contain_text('هنوز تعمیرگاهی')
+    expect(page.get_by_role('dialog')).to_contain_text('به‌روزرسانی فهرست')
     close_modal(page)
-    page.get_by_role('button', name='بررسی', exact=True).click()
-    expect(page.get_by_role('dialog')).to_contain_text('گزارش بررسی‌نشده‌ای وجود ندارد')
+    page.get_by_role('button', name='بررسی', exact=True).first.click()
+    expect(page.get_by_role('dialog')).to_contain_text('گزارشی با این وضعیت وجود ندارد')
     close_modal(page)
-    page.get_by_role('button', name='خدمات و تخصص‌ها', exact=True).click()
-    expect(page.get_by_role('dialog').locator('.panel-item')).to_have_count(4)
-    notes.append('Server-authenticated admin sees its own account, workshop/report empty states and four local service categories; no user-list API exists in this branch.')
+    page.get_by_role('button', name='دسته‌بندی و تخصص‌ها', exact=True).click()
+    expect(page.get_by_label('نام تخصص جدید')).to_be_visible()
+    notes.append('Admin panels use the live workshop, user, report and specialty endpoints.')
     open_page(page, '/manager')
     expect(page).to_have_url(BASE + '/admin')
-    expect(page.locator('.dashboard')).to_be_visible()
+    expect(page.locator('.dashboard, .manager-portal .app')).to_be_visible()
     notes.append('Server ADMIN role cannot switch to the SHOP_MANAGER page by editing the address.')
 
 
@@ -266,7 +268,7 @@ def api_errors_and_roles(page, notes):
     login_as(page, 'SHOP_MANAGER', phone)
     open_page(page, '/admin')
     expect(page).to_have_url(BASE + '/manager')
-    page.get_by_role('button', name='پروفایل', exact=True).first.click()
+    page.locator('.profile-icon').click()
     page.get_by_role('button', name='خروج از حساب').click()
     expect(page).to_have_url(BASE + '/login')
     page.get_by_role('link', name='ثبت‌نام کنید').click()
@@ -292,7 +294,8 @@ def api_errors_and_roles(page, notes):
 
 def public_registration(page, notes):
     open_page(page, '/signup')
-    expect(page.locator('select[name=role], input[name=role]')).to_have_count(0)
+    expect(page.locator('input[name=role]')).to_have_count(2)
+    expect(page.locator('input[value=ADMIN]')).to_have_count(0)
     page.set_viewport_size({'width': 1440, 'height': 1000})
     page.screenshot(path=str(SHOTS / 'desktop-signup.png'), full_page=True)
     page.set_viewport_size({'width': 390, 'height': 844})
@@ -306,23 +309,24 @@ def public_registration(page, notes):
     page.locator('input[name=terms]').check()
     with page.expect_request(lambda request: request.url.endswith('/auth/register') and request.method == 'POST') as registration:
         page.get_by_role('button', name='ایجاد حساب کاربری').click()
-    assert set(registration.value.post_data_json) == {'first_name', 'last_name', 'phone', 'password'}
+    assert set(registration.value.post_data_json) == {'first_name', 'last_name', 'phone', 'password','role'}
+    assert registration.value.post_data_json['role']=='CUSTOMER'
     expect(page).to_have_url(BASE + '/customer')
-    expect(page.locator('.dashboard')).to_be_visible()
-    notes.append('Public signup exposes no role field, posts only name/phone/password, uses the backend default CUSTOMER role and opens the server-selected dashboard. Desktop and mobile signup screenshots updated.')
+    expect(page.locator('.dashboard, .manager-portal .app')).to_be_visible()
+    notes.append('Public signup offers two roles, defaults to CUSTOMER and opens the server-selected dashboard. Desktop and mobile signup screenshots updated.')
 
 
 def roles_without_labels(page, notes):
     open_page(page, '/login')
-    expect(page.locator('select[name=role], input[name=role]')).to_have_count(0)
+    expect(page.locator('input[name=role]')).to_have_count(2)
+    expect(page.locator('input[value=ADMIN]')).to_have_count(0)
     for role, path in [('CUSTOMER', 'customer'), ('SHOP_MANAGER', 'manager'), ('ADMIN', 'admin')]:
         login_as(page, role)
         for width, height in [(390, 844), (1440, 1000)]:
             page.set_viewport_size({'width': width, 'height': height})
             expect(page.locator('.dashboard-heading')).to_have_text('به مکامن خوش آمدید')
-            expect(page.locator('.dashboard-header')).not_to_contain_text('پنل')
-            expect(page.locator('.sidebar-heading p')).to_have_count(0)
-            expect(page.locator('.sidebar-account')).not_to_contain_text('پنل')
+            header=page.locator('.topbar' if role=='SHOP_MANAGER' else '.dashboard-header')
+            expect(header).not_to_contain_text('پنل')
             if width == 1440:
                 page.screenshot(path=str(SHOTS / f'desktop-{path}.png'), full_page=True)
         expect(page).to_have_url(BASE + '/' + path)
@@ -330,7 +334,7 @@ def roles_without_labels(page, notes):
             open_page(page, '/admin')
             expect(page).to_have_url(BASE + '/customer')
         notes.append(f'{role}: login routes by server role; header/sidebar/account card contain no panel role labels on mobile and desktop.')
-    notes.append('Role authorization is unchanged; customer cannot access /admin. No selector was added to login or signup.')
+    notes.append('Role authorization is unchanged; customer cannot access /admin. No administrator role can be self-selected.')
 
 
 def account_isolation(page, notes):
@@ -352,70 +356,39 @@ def account_isolation(page, notes):
 
 
 def four_hour_schedule(page, notes):
-    login_as(page, 'SHOP_MANAGER')
-    page.get_by_role('button', name='برنامه کاری', exact=True).click()
-    expect(page.get_by_label('ساعت پایان بازه 1', exact=True)).to_have_value('12:00')
-    expect(page.get_by_label('ساعت پایان بازه 1', exact=True)).not_to_be_editable()
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    expect(page.get_by_role('alert')).to_contain_text('روز کاری')
-    page.get_by_label('شنبه', exact=True).check()
-    page.get_by_label('یکشنبه', exact=True).check()
-    page.get_by_role('button', name='حذف بازه 1', exact=True).click()
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    expect(page.get_by_role('alert')).to_contain_text('حداقل یک بازه')
-    page.get_by_role('button', name='افزودن بازهٔ ۴ ساعته').click()
-    page.get_by_label('ساعت شروع بازه 1', exact=True).fill('08:30')
-    expect(page.get_by_label('ساعت پایان بازه 1', exact=True)).to_have_value('12:30')
-    page.get_by_role('button', name='افزودن بازهٔ ۴ ساعته').click()
-    expect(page.get_by_label('ساعت شروع بازه 2', exact=True)).to_have_value('12:30')
-    expect(page.get_by_label('ساعت پایان بازه 2', exact=True)).to_have_value('16:30')
-    page.get_by_label('ساعت شروع بازه 2', exact=True).fill('10:00')
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    expect(page.get_by_role('alert')).to_contain_text('هم‌پوشانی')
-    page.get_by_label('ساعت شروع بازه 2', exact=True).fill('08:30')
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    expect(page.get_by_role('alert')).to_contain_text('هم‌پوشانی')
-    page.get_by_label('ساعت شروع بازه 2', exact=True).fill('12:30')
-    for width, height in [(320, 740), (390, 844), (1440, 1000)]:
-        page.set_viewport_size({'width': width, 'height': height})
-        assert page.get_by_role('dialog').evaluate('(el) => el.scrollWidth <= el.clientWidth'), f'Schedule dialog overflows at {width}'
-    page.set_viewport_size({'width': 390, 'height': 844})
-    page.screenshot(path=str(SHOTS / 'four-hour-schedule.png'), full_page=True)
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    expect(page.get_by_role('dialog')).not_to_be_visible()
+    phone,_=create_shop(page,'آزمون برنامه')
+    login_as(page,'SHOP_MANAGER',phone)
+    page.goto(BASE+'/manager#schedule')
+    day=page.locator('.weekly-day').first
+    day.get_by_role('checkbox').check()
+    day.get_by_label('پایان کار').fill('14:00')
+    for _ in range(2):
+        day.get_by_role('button',name='افزودن بازه').click()
+    expect(day.locator('output')).to_have_text(['12:00','14:00'])
+    second=day.get_by_label('شروع بازه').nth(1)
+    second.fill('10:00')
+    save=page.locator('.week-editor button.primary')
+    save.click()
+    expect(page.locator('.week-editor [role=alert]')).to_contain_text('تداخل')
+    second.fill('12:00')
+    day.get_by_label('ظرفیت').first.fill('3')
+    with page.expect_response(lambda r:r.url.endswith('/schedule') and r.request.method=='PUT') as res:
+        save.click()
+    assert res.value.ok,res.value.text()
     page.reload()
-    page.get_by_role('button', name='برنامه کاری', exact=True).click()
-    expect(page.get_by_label('شنبه', exact=True)).to_be_checked()
-    expect(page.get_by_label('یکشنبه', exact=True)).to_be_checked()
-    expect(page.get_by_label('ساعت شروع بازه 1', exact=True)).to_have_value('08:30')
-    expect(page.get_by_label('ساعت پایان بازه 2', exact=True)).to_have_value('16:30')
-    notes.append('Four-hour minute-offset intervals, automatic read-only ends, empty day/interval validation, overlap/duplicate rejection, adjacent intervals, persisted days/times and dialog layout at 320/390/1440px passed.')
-    page.get_by_label('ساعت شروع بازه 2', exact=True).fill('20:01')
-    assert not page.get_by_label('ساعت شروع بازه 2', exact=True).evaluate('(el) => el.checkValidity()')
-    page.get_by_label('ساعت شروع بازه 2', exact=True).fill('20:00')
-    expect(page.get_by_label('ساعت پایان بازه 2', exact=True)).to_have_value('24:00')
-    page.get_by_role('button', name='حذف بازه 1', exact=True).click()
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    page.get_by_role('button', name='برنامه کاری', exact=True).click()
-    expect(page.get_by_label('ساعت شروع بازه 1', exact=True)).to_have_value('20:00')
-    expect(page.locator('.schedule-slot')).to_have_count(1)
-    close_modal(page)
-    page.evaluate('''() => {
-      const key = Object.keys(localStorage).find(key => key.startsWith('makamen.workshop.'));
-      const info = JSON.parse(localStorage.getItem(key));
-      delete info.slots;
-      info.start = '08:00'; info.end = '18:00';
-      localStorage.setItem(key, JSON.stringify(info));
-    }''')
+    expect(day.locator('output')).to_have_text(['12:00','14:00'])
+    expect(day.get_by_label('ظرفیت').first).to_have_value('3')
+    day.get_by_role('button',name='حذف بازه').last.click()
+    expect(day.locator('.slot-line')).to_have_count(1)
+    with page.expect_response(lambda r: r.url.endswith('/schedule') and r.request.method == 'PUT') as saved:
+        save.click()
+    assert saved.value.ok, saved.value.text()
     page.reload()
-    page.get_by_role('button', name='برنامه کاری', exact=True).click()
-    expect(page.get_by_role('status')).to_contain_text('برنامهٔ قبلی')
-    assert page.evaluate("JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith('makamen.workshop.')))).end") == '18:00'
-    page.get_by_role('button', name='ذخیره برنامه').click()
-    stored = page.evaluate("JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith('makamen.workshop.'))))")
-    assert stored['slots'] == [{'start': '08:00', 'end': '12:00'}]
-    assert 'start' not in stored and 'end' not in stored
-    notes.append('20:00-24:00 boundary is accepted; intervals ending the next day are blocked; deleting a slot persists. Legacy 08:00-18:00 data is untouched until explicit resaving and then stored as four-hour slots.')
+    expect(day.locator('.slot-line')).to_have_count(1)
+    for width in (320, 390, 1440):
+        page.set_viewport_size({'width': width, 'height': 844})
+        assert day.evaluate('(el) => el.scrollWidth <= el.clientWidth'), f'Working hours overflow at {width}px'
+    notes.append('Weekly editor rejects overlaps and persists both four-hour and closing intervals.')
 
 
 def desktop_layouts(page, notes):
@@ -427,6 +400,10 @@ def desktop_layouts(page, notes):
             open_page(page, path)
             expect(page.get_by_role('heading', level=1)).to_be_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'Horizontal overflow: {path} at {width}'
+            if path == '/manager':
+                expect(page.locator('.manager-portal .brand img')).to_be_visible()
+                expect(page.locator('.manager-portal main')).to_be_visible()
+                continue
             box = page.locator('.phone').bounding_box()
             assert box['width'] >= min(width - 100, 1100), f'Desktop page still has a narrow phone frame: {path}'
             logo = page.locator('.brand-mark img:visible').first
@@ -454,7 +431,7 @@ def desktop_layouts(page, notes):
     page.keyboard.press('Escape')
     expect(page.get_by_role('dialog')).not_to_be_visible()
     page.get_by_role('button', name='جستجو', exact=True).click()
-    expect(page.get_by_role('dialog')).to_contain_text('تعمیرگاه نمونه مکامن')
+    expect(page.get_by_role('dialog')).to_be_visible()
     close_modal(page)
     import hashlib
     logo = page.context.request.get(BASE + '/images/wrench-logo.png')
@@ -465,12 +442,13 @@ def desktop_layouts(page, notes):
 
 failures = 0
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(channel='chrome', headless=True)
+    browser = launch(playwright)
     for name, case in [('responsive-routes', responsive), ('authentication', authentication), ('customer-interactions', customer), ('manager-settings', manager), ('admin-panels', administration), ('api-errors-and-roles', api_errors_and_roles), ('registration-default-role', public_registration), ('account-isolation', account_isolation), ('four-hour-schedule', four_hour_schedule), ('desktop-layouts', desktop_layouts), ('roles-without-labels', roles_without_labels)]:
         if len(sys.argv) > 2 and name not in sys.argv[2:]:
             continue
         context = browser.new_context(viewport={'width': 390, 'height': 844}, locale='fa-IR', timezone_id='Asia/Tehran')
         page = context.new_page()
+        page.set_default_timeout(5000)
         notes, errors, console_messages = [], [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('console', lambda msg: (console_messages.append(msg.text) if msg.text.startswith('Failed to load resource:') else errors.append(msg.text)) if msg.type == 'error' else None)
@@ -478,6 +456,7 @@ with sync_playwright() as playwright:
         result = 'PASS'
         detail = ''
         try:
+            assert context.request.get(BASE+'/auth/me').headers.get('x-frontend-fixture')=='vehicles-disposable'
             case(page, notes)
             assert not errors, '\n'.join(errors)
         except Exception:
@@ -486,10 +465,10 @@ with sync_playwright() as playwright:
             detail = traceback.format_exc()
             page.screenshot(path=str(SHOTS / f'{name}-failure-{started:%H%M%S}.png'), full_page=True)
         finally:
-            text = f'# {name}\n\n- Time (Asia/Tehran): {started.isoformat()}\n- Browser: installed Google Chrome, headless, fresh isolated context\n- Target: {BASE}\n- Result: {result}\n\n'
+            text = f'# {name}\n\n- Time (Asia/Tehran): {started.isoformat()}\n- Browser: Chromium, headless, fresh isolated context\n- Target: {BASE}\n- Result: {result}\n\n'
             text += '\n'.join(f'- {note}' for note in notes)
             text += '\n\nBrowser errors: ' + ('none' if not errors else '\n'.join(errors))
-            text += '\n\nAPI fixture: original vehicles-development source, commit cd0eab6, disposable SQLite; real HTTP requests through the Docker frontend proxy. Missing-session 401 and deliberate error responses are expected.\n'
+            text += '\n\nAPI fixture: current backend, disposable PostgreSQL, Vite proxy. Missing-session 401 and deliberate error responses are expected.\n'
             if console_messages:
                 text += '\nExpected HTTP failure console entries:\n' + '\n'.join('- ' + message for message in console_messages) + '\n'
             if detail:

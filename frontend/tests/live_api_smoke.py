@@ -29,7 +29,7 @@ try:
 except urllib.error.HTTPError as error:
     assert error.code == 401, f'Frontend API proxy returned HTTP {error.code}'
     assert json.load(error).get('detail') == 'Not authenticated'
-print('PASS: Docker frontend proxies /auth/me to the original API and returns its expected 401 JSON response.')
+print('PASS: frontend proxies /auth/me to the original API and returns its expected 401 JSON response.')
 
 with urllib.request.urlopen(frontend, timeout=15) as response:
     html = response.read().decode('utf-8')

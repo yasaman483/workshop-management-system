@@ -11,6 +11,7 @@ export default defineConfig(({ mode }) => {
     '^/workshops(?:/|\\?|$)': { target, changeOrigin: true },
   };
   return {
+    build: { rollupOptions: { input: ['index.html', 'workshops.html'] } },
     esbuild: { jsx: 'automatic' },
     server: {
       proxy,

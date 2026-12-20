@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api, normalizePhone, type AuthUser } from './api'
+import { api, normalizePhone } from './api.js'
+import type { AuthUser } from './workshopApi'
 import { RoleChoice } from './Auth.jsx'
 import './auth.css'
 
