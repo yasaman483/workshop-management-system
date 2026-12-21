@@ -21,10 +21,10 @@ function PasswordVisibilityButton({ visible, onToggle }) {
   </button>;
 }
 
-export function RoleChoice({ signup }) {
+export function RoleChoice() {
   return <div className="role-choice" role="radiogroup" aria-label="نوع حساب">
     {[['CUSTOMER', 'مالک خودرو'], ['SHOP_MANAGER', 'مدیر تعمیرگاه']].map(([role, label]) =>
-      <label key={role}><input type="radio" name="role" value={role} defaultChecked={signup && role === 'CUSTOMER'} required={signup} /><span>{label}</span></label>
+      <label key={role}><input type="radio" name="role" value={role} defaultChecked={role === 'CUSTOMER'} required /><span>{label}</span></label>
     )}
   </div>;
 }
@@ -69,7 +69,7 @@ export default function Auth({ signup, navigate }) {
         await api.register({ first_name: data.firstName.trim(), last_name: data.lastName.trim(), phone, password: data.password, role: data.role });
         accountCreated = true;
       }
-      const profile = await login(phone, data.password, data.role);
+      const profile = await login(phone, data.password);
       try {
         if (data.remember) localStorage.setItem('makamen.remembered', phone);
         else localStorage.removeItem('makamen.remembered');
@@ -86,7 +86,7 @@ export default function Auth({ signup, navigate }) {
     <form className="auth-form" onSubmit={submit}>
       {signup && <div className="name-fields"><input name="firstName" aria-label="نام" placeholder="نام" autoComplete="given-name" required maxLength={60} /><input name="lastName" aria-label="نام خانوادگی" placeholder="نام خانوادگی" autoComplete="family-name" required maxLength={60} /></div>}
       <input name="phone" type="tel" inputMode="tel" aria-label="شماره تلفن" placeholder="شماره تلفن" autoComplete={signup ? 'tel' : 'username'} defaultValue={signup ? '' : remembered} required maxLength={11} />
-      <RoleChoice signup={signup} />
+      {signup && <RoleChoice />}
       <div className="password-field">
         <input name="password" type={showPassword ? 'text' : 'password'} aria-label="رمز عبور" placeholder="رمز عبور" autoComplete={signup ? 'new-password' : 'current-password'} required minLength={signup ? 8 : 1} maxLength={64} />
         <PasswordVisibilityButton visible={showPassword} onToggle={() => setShowPassword((value) => !value)} />

@@ -57,7 +57,7 @@ with sync_playwright() as p:
             for entry in ['login', 'signup']:
                 page.goto(BASE + '/' + entry)
                 expect(page.get_by_role('heading', level=1)).to_be_visible()
-                expect(page.locator('input[name="role"]')).to_have_count(2)
+                expect(page.locator('input[name="role"]')).to_have_count(2 if entry == 'signup' else 0)
                 if entry == 'signup':
                     page.screenshot(path=str(shots / 'role-live-signup.png'), full_page=True)
         page.goto(BASE + '/' + route)

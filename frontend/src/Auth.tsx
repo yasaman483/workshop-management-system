@@ -186,18 +186,6 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
         accountCreated = true
       }
       const profile = await api.login(phone, data.password)
-      if (!signup && data.role && profile.role !== 'ADMIN' && profile.role !== data.role) {
-        try {
-          await api.logout()
-        } catch {
-          /* Keep the role mismatch visible if logout is unavailable. */
-        }
-        throw new Error(
-          profile.role === 'SHOP_MANAGER'
-            ? 'این حساب مدیر تعمیرگاه است؛ گزینهٔ مدیر تعمیرگاه را انتخاب کنید.'
-            : 'این حساب مالک خودرو است؛ گزینهٔ مالک خودرو را انتخاب کنید.',
-        )
-      }
       try {
         if (data.remember) localStorage.setItem('makamen.remembered', phone)
         else localStorage.removeItem('makamen.remembered')
@@ -262,7 +250,7 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
             required
             maxLength={11}
           />
-          <RoleChoice signup={signup} />
+          {signup && <RoleChoice />}
           <div className="password-field">
             <input
               name="password"

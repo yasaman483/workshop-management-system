@@ -318,7 +318,7 @@ def public_registration(page, notes):
 
 def roles_without_labels(page, notes):
     open_page(page, '/login')
-    expect(page.locator('input[name=role]')).to_have_count(2)
+    expect(page.locator('input[name=role]')).to_have_count(0)
     expect(page.locator('input[value=ADMIN]')).to_have_count(0)
     for role, path in [('CUSTOMER', 'customer'), ('SHOP_MANAGER', 'manager'), ('ADMIN', 'admin')]:
         login_as(page, role)
