@@ -43,9 +43,6 @@ docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c \
 docker compose exec -e SEED_USER_PASSWORD='رمز-دلخواه-شما1' backend python -m app.seeds
 ```
 
-> این رمز فقط برای محیط توسعه است. روی هیچ سرور واقعی با رمز پیش‌فرض Seed اجرا نکنید و رمز واقعی را در Git قرار ندهید.
-> کاربر ثابت مدیر سامانه (`ADMIN_PHONE`/`ADMIN_PASSWORD` در `.env`) مستقل از Seed ساخته می‌شود.
-
 | نقش | شماره تلفن (نام کاربری) | نام |
 |---|---|---|
 | مدیر سامانه | 09120000001 | مهدی کاظمی |
