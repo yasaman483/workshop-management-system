@@ -1,12 +1,15 @@
 # فرانت‌اند مکامن
 
-پنج صفحهٔ React مطابق طرح‌های `UI`: ورود، ثبت‌نام، مشتری، مدیر تعمیرگاه و ادمین سیستم. برنامهٔ کاری مدیر از بازه‌های چهارساعتهٔ بدون هم‌پوشانی تشکیل می‌شود.
+فرانت React مکامن شامل جست‌وجوی عمومی تعمیرگاه، احراز هویت و داشبوردهای مالک خودرو، مدیر تعمیرگاه و مدیر سامانه است.
+
+ورودی اصلی در `src/main.jsx` و مسیرهای نقش‌ها در `src/App.jsx` هستند. صفحهٔ مستقل `workshops.html` از `src/workshops-main.tsx` استفاده می‌کند. تنظیمات پراکسی هر دو در `vite.config.js` است.
+
+پنل‌های مدیر سامانه در `src/admin/` و اجزای داشبورد تعمیرگاه در `src/manager/` هستند. برای فراخوانی API از `request` در `src/api.js` استفاده کنید تا نشست، تمدید توکن و مدیریت خطا مشترک بماند. قراردادهای نوع‌دار تعمیرگاه در `src/workshopApi.ts` قرار دارند. فایل‌های JSX و TSX در همین برنامه ساخته می‌شوند. ترتیب بارگذاری سبک‌های مشترک و سبک‌های اختصاصی داشبورد در `main.jsx` مشخص است.
 
 تمام متن‌ها، دکمه‌ها و فرم‌ها از فونت متغیر Yekan Bakh در `public/fonts/YekanBakh-VF.ttf` استفاده می‌کنند. فایل فونت از نسخهٔ نصب‌شده روی سیستم گرفته شده و همراه برنامه، بدون وابستگی به سرویس بیرونی، بارگذاری می‌شود.
 
-از عرض 1024 پیکسل، صفحات ورود و ثبت‌نام دو ستونه‌اند و داشبوردها نوار کناری راست، کارت‌های عریض و نوشته‌های مناسب دسکتاپ دارند. چیدمان موبایل و منوی پایین در عرض‌های کوچک حفظ می‌شود. تصویر آچار ارسالی کاربر بدون ویرایش در `public/images/wrench-logo.png` برای هویت بصری، کارت‌های آچار و favicon استفاده شده است. استایل دسکتاپ در `src/desktop.css` قرار دارد.
+از عرض 1024 پیکسل، صفحات ورود و ثبت‌نام دو ستونه‌اند و داشبوردها نوار کناری راست، کارت‌های عریض و نوشته‌های مناسب دسکتاپ دارند. چیدمان موبایل و منوی پایین در عرض‌های کوچک حفظ می‌شود. تصویر آچار ارسالی کاربر بدون ویرایش در `public/images/wrench-logo.webp` برای هویت بصری، کارت‌های آچار و favicon استفاده شده است. استایل دسکتاپ در `src/desktop.css` قرار دارد.
 
-این پوشه برای قرارگیری در شاخهٔ `users-management-ui` مخزن `workshop-management-system` آماده شده است. تاریخچهٔ API از شاخهٔ `users-management-api`، کامیت `1d7d605`، در همین شاخهٔ محلی ادغام شده تا مسیرهای حساب کاربری موجود باشند. این آماده‌سازی به گیت‌هاب پوش نشده است.
 
 مدیریت خودرو مطابق API شاخهٔ `vehicles-development` پیاده‌سازی شده است: برند و مدل وابسته، پلاک چهارقسمتی، ثبت، ویرایش و حذف با تأیید. برای ذخیرهٔ واقعی، بک‌اند حاوی مسیرهای خودرو و migration کاتالوگ باید اجرا یا ادغام شود؛ بک‌اند فعلی این checkout هنوز آن‌ها را ندارد. [راهنمای مدیریت خودرو](docs/vehicles.md).
 
@@ -58,33 +61,52 @@ npm run dev
 | مدیر تعمیرگاه | `/manager` |
 | ادمین سیستم | `/admin` |
 
-داشبوردها نیاز به ورود با نقش سروری مناسب دارند. ثبت‌نام، ورود با شماره موبایل، پروفایل، تمدید و خروج از API واقعی استفاده می‌کنند. رمز و توکن در حافظهٔ پایدار مرورگر ذخیره نمی‌شوند. فرم ورود و ثبت‌نام گزینهٔ انتخاب نقش ندارد؛ ثبت‌نام فقط نام، نام خانوادگی، شماره تلفن و رمز را می‌فرستد و نقش پیش‌فرض توسط بک‌اند تعیین می‌شود. مسیر بعد از ورود از نقش پاسخ سرور مشخص می‌شود. عنوان نقش در بالای داشبورد و نوار کناری نمایش داده نمی‌شود. حساب ادمین با ابزار بک‌اند ساخته می‌شود:
+داشبوردها نیاز به ورود با نقش سروری مناسب دارند. ثبت‌نام، ورود با شماره موبایل، پروفایل، تمدید و خروج از API واقعی استفاده می‌کنند. رمز و توکن در حافظهٔ پایدار مرورگر ذخیره نمی‌شوند. نوع حساب هنگام ثبت‌نام انتخاب می‌شود. مسیر داشبورد از نقش بازگشتی سرور تعیین می‌شود. بازیابی رمز در مسیر `/recover` به ارسال پیامک از بک‌اند نیاز دارد. حساب ادمین با ابزار بک‌اند ساخته می‌شود:
 
 ```powershell
 $adminPhone = Read-Host "شماره موبایل جدید برای ادمین"
 docker compose exec backend python -m app.modules.auth.seed_admin --phone $adminPhone
 ```
 
-فرم برنامهٔ کاری چند بازهٔ دقیقاً چهار ساعت، پایان خودکار، انتخاب روز و رد هم‌پوشانی دارد. خودروها به API واقعی شاخهٔ `vehicles-development` متصل‌اند و در حافظهٔ محلی ذخیره نمی‌شوند. نوبت، تعمیرگاه و آمار مدیریت همچنان نمایشی هستند و داده‌های محلی آن‌ها به شناسهٔ کاربر تفکیک شده‌اند؛ اتصال تازه‌ای برای این بخش‌ها یا بازیابی رمز اضافه نشده است.
+برنامهٔ هفتگی از بازه‌های چهارساعته پشتیبانی می‌کند و بازهٔ پایانی می‌تواند کوتاه‌تر باشد. خودروها، نوبت‌ها، تعمیرگاه‌ها و داده‌های پنل مدیریت از API خوانده می‌شوند.
 
 ## تست‌ها و گزارش‌ها
 
-گزارش هر اجرا در `frontend/test-reports` نوشته می‌شود. تصاویر در `test-reports/screenshots` هستند. برای تست مرورگر، fixture را در یک پورت آزاد اجرا کنید تا داده‌های اصلی برنامه تغییر نکند. fixture به طور مستقیم از `../backend` استفاده و دیتابیس موقت SQLite ایجاد می‌کند. وابستگی‌های آن همان `backend/requirements.txt` است.
-
-تست منطق مستقل با Node:
+تست‌های فرانت و بیلد را از داخل پوشهٔ `frontend` اجرا کنید.
 
 ```sh
-node --test tests/api.test.mjs tests/schedule.test.mjs
+npm ci
+npm test
+npm run build
 ```
 
-تست مرورگر با Python و Chrome:
+تست مرورگر با Playwright از طریق پراکسی Vite به API واقعی وصل می‌شود. برای اجرای آن به Node، Docker و یک محیط Python با وابستگی‌های بک‌اند و تست‌ها نیاز دارید. در PowerShell و از پوشهٔ `frontend` اجرا کنید. دستورها یک PostgreSQL موقت با داده‌های مرجع شهر، تخصص و خودرو می‌سازند.
 
-```sh
-python -m pip install -r tests/requirements.txt
-python tests/browser_smoke.py http://localhost:5173
+```powershell
+python -m pip install -r ../backend/requirements.txt -r tests/requirements.txt
+python -m playwright install chromium
+$env:WORKSHOP_CHECK_DATABASE = 'workshop_check_' + [guid]::NewGuid().ToString('N')
+$fixture = $env:WORKSHOP_CHECK_DATABASE
+$schema = (Resolve-Path ../database/init).Path
+docker run --rm -d --name $fixture -e POSTGRES_PASSWORD=fixture -e "POSTGRES_DB=$fixture" -p 127.0.0.1::5432 --mount "type=bind,source=$schema,target=/docker-entrypoint-initdb.d,readonly" postgres:16-alpine
+try {
+    $port = (docker port $fixture 5432).Split(':')[-1]
+    $env:DATABASE_URL = "postgresql+psycopg://postgres:fixture@127.0.0.1:${port}/$fixture"
+    $env:SMS_ENABLED = 'false'
+    $env:SEED_INITIAL_DATA = 'false'
+    Push-Location ../backend
+    try {
+        python -m app.bootstrap
+        if ($LASTEXITCODE) { throw 'Database initialization failed' }
+    } finally { Pop-Location }
+    python tests/run_browser.py "test-reports/$fixture"
+    if ($LASTEXITCODE) { throw 'Browser tests failed' }
+} finally {
+    docker stop $fixture
+}
 ```
 
-سناریوهای مرورگر باید روی محیط fixture اجرا شوند؛ حساب ادمین و غیرفعال آزمایشی را fixture ایجاد می‌کند. تست فقط‌خواندنی محیط واقعی نیز بدون ایجاد حساب یا تغییر رکورد قابل اجراست:
+تست فقط‌خواندنی زیر وضعیت دیتابیس و مسیر API فرانت را روی یک پروژهٔ در حال اجرا بررسی می‌کند.
 
 ```sh
 python tests/run_check.py live-api "Verify PostgreSQL API and frontend proxy" python tests/live_api_smoke.py http://localhost:8000 http://localhost:5173

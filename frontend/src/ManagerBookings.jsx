@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
-import { api as managerApi } from './api.ts';
 import { Modal } from './components.jsx';
 import { formatJalaliDate, isFutureSlot } from './dates.js';
 import { plateLabel } from './vehicles.js';
@@ -68,7 +67,7 @@ export default function ManagerBookings({ shopId }) {
     let current = true;
     setLoading(true);
     setError('');
-    managerApi.workshopAppointments(shopId, status, offset)
+    api.workshopAppointments(shopId, status, offset)
       .then(rows => {
         if (!current) return;
         if (!rows.length && offset) setOffset(offset - 20);

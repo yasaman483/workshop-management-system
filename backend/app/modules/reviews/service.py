@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.auth.models import User, UserRole
 from app.modules.bookings.models import Appointment, AppointmentStatus
+from app.modules.notifications.events import notify_admins
 from app.modules.reviews.models import Review, ReviewReport, ReviewTarget
 from app.modules.workshops.models import Workshop
 
@@ -31,9 +32,7 @@ def create_review(
     comment: str | None,
     target: str | None = None,
 ) -> Review:
-    appointment = db.scalar(
-        select(Appointment).where(Appointment.id == appointment_id)
-    )
+    appointment = db.scalar(select(Appointment).where(Appointment.id == appointment_id))
 
     if appointment is None or appointment.status != AppointmentStatus.ATTENDED:
         raise AppointmentNotReviewableError('Appointment does not exist or is not attended.')
@@ -128,7 +127,6 @@ def create_review_report(
 
     try:
         db.add(report)
-        from app.modules.notifications.events import notify_admins
         notify_admins(db, "گزارش نظر", f"گزارش جدید درباره نظر شماره {review_id}")
         db.commit()
         db.refresh(report)
@@ -146,10 +144,20 @@ def create_review_report(
 
     return report
 
+
 @dataclass(frozen=True)
 class WorkshopRating:
     average_rating: float
     review_count: int
+
+
+def _visible_shop_filters(workshop_id: int):
+    """The public list and its rating must cover the same reviews."""
+    return (
+        Appointment.shop_id == workshop_id,
+        Review.target_type == ReviewTarget.SHOP,
+        Review.is_hidden.is_(False),
+    )
 
 
 def list_workshop_reviews(db: Session, workshop_id: int) -> list[Review]:
@@ -158,9 +166,7 @@ def list_workshop_reviews(db: Session, workshop_id: int) -> list[Review]:
             select(Review)
             .join(Appointment, Review.appointment_id == Appointment.id)
             .where(
-                Appointment.shop_id == workshop_id,
-                Review.target_type == ReviewTarget.SHOP,
-                Review.is_hidden.is_(False),
+                *_visible_shop_filters(workshop_id),
             )
             .order_by(Review.created_at.desc(), Review.id.desc())
         ).all()
@@ -175,9 +181,7 @@ def get_workshop_rating(db: Session, workshop_id: int) -> WorkshopRating:
         )
         .join(Appointment, Review.appointment_id == Appointment.id)
         .where(
-            Appointment.shop_id == workshop_id,
-            Review.target_type == ReviewTarget.SHOP,
-            Review.is_hidden.is_(False),
+            *_visible_shop_filters(workshop_id),
         )
     ).one()
 
@@ -187,9 +191,7 @@ def get_workshop_rating(db: Session, workshop_id: int) -> WorkshopRating:
     )
 
 
-def get_customer_review_history(
-    db: Session, appointment_id: int, manager_id: int
-) -> dict | None:
+def get_customer_review_history(db: Session, appointment_id: int, manager_id: int) -> dict | None:
     """Check access and read visible history in the same database snapshot."""
     allowed = (
         select(User.id.label("customer_id"), User.first_name, User.last_name)
@@ -225,8 +227,14 @@ def get_customer_review_history(
     )
     # An authorized customer with no history still gets a summary.
     rows = db.execute(
-        select(allowed, history.c.id, history.c.workshop_name, history.c.rating,
-               history.c.comment, history.c.created_at)
+        select(
+            allowed,
+            history.c.id,
+            history.c.workshop_name,
+            history.c.rating,
+            history.c.comment,
+            history.c.created_at,
+        )
         .outerjoin(history, history.c.customer_id == allowed.c.customer_id)
         .order_by(history.c.created_at.desc(), history.c.id.desc())
     ).all()
@@ -234,9 +242,14 @@ def get_customer_review_history(
         return None
 
     reviews = [
-        dict(workshop_name=row.workshop_name, rating=row.rating,
-             comment=row.comment, created_at=row.created_at)
-        for row in rows if row.id is not None
+        dict(
+            workshop_name=row.workshop_name,
+            rating=row.rating,
+            comment=row.comment,
+            created_at=row.created_at,
+        )
+        for row in rows
+        if row.id is not None
     ]
     count = len(reviews)
     return {
@@ -247,3 +260,18 @@ def get_customer_review_history(
         "review_count": count,
         "reviews": reviews,
     }
+
+
+def list_received_reviews(db: Session, user: User) -> list[Review]:
+    query = select(Review).join(Appointment).where(Review.is_hidden.is_(False))
+    if user.role == UserRole.CUSTOMER:
+        query = query.where(
+            Appointment.customer_id == user.id, Review.target_type == ReviewTarget.CUSTOMER
+        )
+    elif user.role == UserRole.SHOP_MANAGER:
+        query = query.join(Workshop, Appointment.shop_id == Workshop.id).where(
+            Workshop.manager_id == user.id, Review.target_type == ReviewTarget.SHOP
+        )
+    else:
+        return []
+    return list(db.scalars(query.order_by(Review.id.desc())))

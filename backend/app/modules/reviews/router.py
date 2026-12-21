@@ -3,31 +3,31 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 from sqlalchemy.orm import Session
 
-from app.modules.auth.dependencies import get_current_user, require_role
 from app.db.session import get_db
+from app.modules.auth.dependencies import get_current_user, require_role
 from app.modules.auth.models import User, UserRole
 from app.modules.reviews.schemas import (
     CustomerReviewHistory,
     PublicWorkshopReview,
     ReviewCreate,
-    ReviewResponse,
     ReviewReportCreate,
     ReviewReportResponse,
+    ReviewResponse,
     WorkshopRatingResponse,
 )
 from app.modules.reviews.service import (
     AppointmentNotReviewableError,
-    ReviewNotAllowedError,
-    DuplicateReviewError,
-    ReviewNotFoundError,
     DuplicateReportError,
+    DuplicateReviewError,
+    ReviewNotAllowedError,
+    ReviewNotFoundError,
     create_review,
     create_review_report,
-    list_workshop_reviews,
     get_customer_review_history,
     get_workshop_rating,
+    list_received_reviews,
+    list_workshop_reviews,
 )
-
 
 router = APIRouter(tags=["Reviews"])
 
@@ -40,9 +40,7 @@ router = APIRouter(tags=["Reviews"])
 def create_review_endpoint(
     payload: ReviewCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(
-        require_role(UserRole.CUSTOMER, UserRole.SHOP_MANAGER)
-    ),
+    current_user: User = Depends(require_role(UserRole.CUSTOMER, UserRole.SHOP_MANAGER)),
 ):
     try:
         return create_review(
@@ -152,19 +150,7 @@ def create_review_report_endpoint(
             detail=str(error),
         ) from error
 
+
 @router.get("/reviews/received", response_model=list[ReviewResponse])
 def received_reviews(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    from sqlalchemy import select
-    from app.modules.bookings.models import Appointment
-    from app.modules.reviews.models import Review, ReviewTarget
-    from app.modules.workshops.models import Workshop
-
-    query = select(Review).join(Appointment).where(Review.is_hidden.is_(False))
-    if user.role == UserRole.CUSTOMER:
-        query = query.where(Appointment.customer_id == user.id, Review.target_type == ReviewTarget.CUSTOMER)
-    elif user.role == UserRole.SHOP_MANAGER:
-        query = query.join(Workshop, Appointment.shop_id == Workshop.id).where(
-            ((Workshop.manager_id == user.id) & (Review.target_type == ReviewTarget.SHOP)))
-    else:
-        return []
-    return db.scalars(query.order_by(Review.id.desc())).all()
+    return list_received_reviews(db, user)

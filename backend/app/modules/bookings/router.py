@@ -1,5 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
-from app.modules.notifications.sms_worker import process_sms_queue
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -9,51 +8,42 @@ from app.modules.bookings import service
 from app.modules.bookings.schemas import (
     AppointmentCancel,
     AppointmentCreate,
-    AppointmentResponse,
     AppointmentReschedule,
+    AppointmentResponse,
 )
-
+from app.modules.notifications.sms_worker import process_sms_queue
 
 router = APIRouter(tags=["appointments"])
 
 
+# Only known business failures become client errors. Unexpected errors propagate.
+_ERROR_RESPONSES = {
+    service.VehicleNotFoundError: (status.HTTP_404_NOT_FOUND, "Vehicle not found"),
+    service.SlotNotFoundError: (status.HTTP_404_NOT_FOUND, "Slot not found"),
+    service.SlotUnavailableError: (status.HTTP_409_CONFLICT, "Slot is not available"),
+    service.WorkshopUnavailableError: (status.HTTP_409_CONFLICT, "Workshop is not available"),
+    service.SlotFullError: (status.HTTP_409_CONFLICT, "Slot is full"),
+    service.ActiveAppointmentExistsError: (
+        status.HTTP_409_CONFLICT,
+        "Vehicle already has an active appointment",
+    ),
+    service.AppointmentNotFoundError: (status.HTTP_404_NOT_FOUND, "Appointment not found"),
+    service.AppointmentNotCancellableError: (
+        status.HTTP_409_CONFLICT,
+        "Appointment cannot be cancelled",
+    ),
+    service.AppointmentNotReschedulableError: (
+        status.HTTP_409_CONFLICT,
+        "Appointment cannot be rescheduled",
+    ),
+}
+_BOOKING_ERRORS = tuple(_ERROR_RESPONSES)
+
+
 def _handle_service_error(exc: Exception) -> HTTPException:
-    if isinstance(exc, service.VehicleNotFoundError):
-        return HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Vehicle not found",
-        )
-
-    if isinstance(exc, service.SlotNotFoundError):
-        return HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Slot not found",
-        )
-
-    if isinstance(exc, service.SlotUnavailableError):
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Slot is not available",
-        )
-
-    if isinstance(exc, service.WorkshopUnavailableError):
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Workshop is not available",
-        )
-
-    if isinstance(exc, service.SlotFullError):
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Slot is full",
-        )
-
-    if isinstance(exc, service.ActiveAppointmentExistsError):
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Vehicle already has an active appointment",
-        )
-
+    for kind, (code, detail) in _ERROR_RESPONSES.items():
+        if isinstance(exc, kind):
+            return HTTPException(status_code=code, detail=detail)
     raise exc
 
 
@@ -97,15 +87,9 @@ def create_appointment(
         )
         background_tasks.add_task(process_sms_queue, appointment.id)
         return appointment
-    except (
-        service.VehicleNotFoundError,
-        service.SlotNotFoundError,
-        service.SlotUnavailableError,
-        service.WorkshopUnavailableError,
-        service.SlotFullError,
-        service.ActiveAppointmentExistsError,
-    ) as exc:
+    except _BOOKING_ERRORS as exc:
         raise _handle_service_error(exc) from exc
+
 
 @router.get(
     "/appointments",
@@ -129,6 +113,7 @@ def list_appointments(
         db=db,
         customer_id=user.id,
     )
+
 
 @router.get(
     "/appointments/{appointment_id}",
@@ -168,6 +153,7 @@ def get_appointment(
 
     return appointment
 
+
 @router.post(
     "/appointments/{appointment_id}/cancel",
     response_model=AppointmentResponse,
@@ -205,16 +191,10 @@ def cancel_appointment(
         )
         background_tasks.add_task(process_sms_queue, appointment.id)
         return appointment
-    except service.AppointmentNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Appointment not found",
-        ) from exc
-    except service.AppointmentNotCancellableError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Appointment cannot be cancelled",
-        ) from exc
+    except _BOOKING_ERRORS as exc:
+        raise _handle_service_error(exc) from exc
+
+
 @router.post(
     "/appointments/{appointment_id}/reschedule",
     response_model=AppointmentResponse,
@@ -252,28 +232,5 @@ def reschedule_appointment(
         )
         background_tasks.add_task(process_sms_queue, appointment.id)
         return appointment
-    except service.AppointmentNotFoundError:
-        raise HTTPException(
-            status_code=404,
-            detail="Appointment not found",
-        )
-    except service.AppointmentNotReschedulableError:
-        raise HTTPException(
-            status_code=409,
-            detail="Appointment cannot be rescheduled",
-        )
-    except service.SlotNotFoundError:
-        raise HTTPException(
-            status_code=404,
-            detail="Slot not found",
-        )
-    except service.SlotUnavailableError:
-        raise HTTPException(
-            status_code=409,
-            detail="Slot is not available",
-        )
-    except service.SlotFullError:
-        raise HTTPException(
-            status_code=409,
-            detail="Slot is full",
-        )
+    except _BOOKING_ERRORS as exc:
+        raise _handle_service_error(exc) from exc

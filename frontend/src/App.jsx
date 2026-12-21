@@ -3,7 +3,7 @@ import Auth, { Recovery } from './Auth.jsx';
 import Customer from './Customer.jsx';
 import Manager from './Manager.jsx';
 import Admin from './Admin.jsx';
-import Guest from './Guest.jsx';
+import Landing from './Landing.tsx';
 import { rolePath } from './api.js';
 import { SessionProvider, useSession } from './session.jsx';
 
@@ -16,7 +16,12 @@ function Pages() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
   useEffect(() => {
-    const titles = { '/': 'خانه', '/login': 'ورود', '/recover': 'بازیابی رمز عبور', '/signup': 'ثبت‌نام', '/customer': 'خانه', '/manager': 'تعمیرگاه من', '/admin': 'مدیریت' };
+    if (path === '/guest') {
+      window.history.replaceState(window.history.state, '', '/' + window.location.search + window.location.hash);
+      setPath('/');
+      return;
+    }
+    const titles = { '/': 'نوبت‌دهی تعمیرگاه خودرو', '/login': 'ورود', '/recover': 'بازیابی رمز عبور', '/signup': 'ثبت‌نام', '/customer': 'خانه', '/manager': 'تعمیرگاه من', '/admin': 'مدیریت' };
     document.title = `مکامن | ${titles[path] || 'صفحه پیدا نشد'}`;
     window.scrollTo(0, 0);
   }, [path]);
@@ -41,7 +46,7 @@ function Pages() {
   if (protectedPage && (!user || rolePath(user.role) !== path)) return null;
 
   if (path === '/recover') return <Recovery navigate={navigate} />;
-  if (path === '/') return <Guest navigate={navigate} />;
+  if (path === '/' || path === '/guest') return <Landing navigate={navigate} />;
   if (['/login', '/signup'].includes(path)) return <Auth key={path} signup={path === '/signup'} navigate={navigate} />;
   if (path === '/customer') return <Customer />;
   if (path === '/manager') return <Manager />;

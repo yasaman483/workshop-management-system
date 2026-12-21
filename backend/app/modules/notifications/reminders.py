@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import aliased
@@ -8,7 +7,7 @@ from app.core.config import settings
 from app.db.session import SessionLocal
 from app.modules.auth.models import User
 from app.modules.bookings.models import Appointment, AppointmentStatus
-from app.modules.notifications.events import format_slot
+from app.modules.notifications.events import EVENT_TYPES, format_slot
 from app.modules.notifications.models import (
     Notification,
     NotificationType,
@@ -16,12 +15,7 @@ from app.modules.notifications.models import (
 )
 from app.modules.workshops.models import TimeSlot, Workshop
 
-
-EVENT_TYPES = (
-    NotificationType.APPOINTMENT_BOOKED,
-    NotificationType.APPOINTMENT_RESCHEDULED,
-    NotificationType.APPOINTMENT_CANCELLED,
-)
+from ..bookings.timing import TEHRAN
 
 
 def enqueue_appointment_reminders(
@@ -35,7 +29,7 @@ def enqueue_appointment_reminders(
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
 
-    local_now = now.astimezone(ZoneInfo("Asia/Tehran"))
+    local_now = now.astimezone(TEHRAN)
     horizon = local_now + timedelta(hours=24)
 
     event_notification = aliased(Notification)
@@ -54,8 +48,7 @@ def enqueue_appointment_reminders(
     already_queued = exists(
         select(reminder_notification.id).where(
             reminder_notification.appointment_id == Appointment.id,
-            reminder_notification.type
-            == NotificationType.APPOINTMENT_REMINDER,
+            reminder_notification.type == NotificationType.APPOINTMENT_REMINDER,
             reminder_notification.id > latest_event_id,
         )
     ).correlate(Appointment)
@@ -76,10 +69,7 @@ def enqueue_appointment_reminders(
             ),
             or_(
                 TimeSlot.slot_date < horizon.date(),
-                (
-                    (TimeSlot.slot_date == horizon.date())
-                    & (TimeSlot.start_time <= horizon.time())
-                ),
+                ((TimeSlot.slot_date == horizon.date()) & (TimeSlot.start_time <= horizon.time())),
             ),
         )
         .order_by(

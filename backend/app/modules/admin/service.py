@@ -1,31 +1,32 @@
-from app.modules.notifications.events import system_message
-from sqlalchemy import update, func, select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modules.admin.exceptions import (
-    CannotDeactivateSelfError,
-    UserNotFoundError,
-    WorkshopNotFoundError,
-    SpecialtyInUseError,
-    SpecialtyNameTakenError,
-    SpecialtyNotFoundError,
+    AdminEditForbiddenError,
     BrandInUseError,
     BrandNameTakenError,
     BrandNotFoundError,
+    CannotDeactivateFixedAdminError,
+    CannotDeactivateSelfError,
     ModelInUseError,
     ModelNameTakenError,
-    ModelNotFoundError, 
-    CannotDeactivateFixedAdminError)
-from app.modules.auth.models import RefreshToken, User
-from app.modules.auth.service import utcnow
-
-from app.modules.workshops.models import Workshop, Specialty, WorkshopSpecialty
-
-from sqlalchemy.exc import IntegrityError
-
-from app.modules.vehicles.models import (Vehicle, VehicleBrand, VehicleModel, VehicleType)
-
+    ModelNotFoundError,
+    ReportAlreadyResolvedError,
+    ReportNotFoundError,
+    SpecialtyInUseError,
+    SpecialtyNameTakenError,
+    SpecialtyNotFoundError,
+    UserNotFoundError,
+    WorkshopNotFoundError,
+)
 from app.modules.auth.fixed_admin import get_fixed_admin_phone
+from app.modules.auth.models import User, UserRole
+from app.modules.auth.service import revoke_refresh_tokens, utcnow
+from app.modules.notifications.events import system_message
+from app.modules.reviews.models import ReportStatus, Review, ReviewReport
+from app.modules.vehicles.models import Vehicle, VehicleBrand, VehicleModel, VehicleType
+from app.modules.workshops.models import Specialty, Workshop, WorkshopSpecialty
 
 
 def _get_user_or_raise(db: Session, user_id: int) -> User:
@@ -39,18 +40,11 @@ def deactivate_user(db: Session, *, actor: User, user_id: int) -> User:
     user = _get_user_or_raise(db, user_id)
     if user.id == actor.id:
         raise CannotDeactivateSelfError()
-
-    if user.id == actor.id:
-        raise CannotDeactivateSelfError()
     if user.phone == get_fixed_admin_phone():
         raise CannotDeactivateFixedAdminError()
-    
+
     user.is_active = False
-    db.execute(
-        update(RefreshToken)
-        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
-        .values(revoked_at=utcnow())
-    )
+    revoke_refresh_tokens(db, user.id)
     db.commit()
     db.refresh(user)
     return user
@@ -170,6 +164,7 @@ def delete_specialty(db: Session, *, specialty_id: int) -> None:
     db.delete(specialty)
     db.commit()
 
+
 def _get_brand_or_raise(db: Session, brand_id: int) -> VehicleBrand:
     brand = db.get(VehicleBrand, brand_id)
     if brand is None:
@@ -196,9 +191,7 @@ def delete_brand(db: Session, *, brand_id: int) -> None:
     brand = _get_brand_or_raise(db, brand_id)
 
     model_count = db.scalar(
-        select(func.count())
-        .select_from(VehicleModel)
-        .where(VehicleModel.brand_id == brand.id)
+        select(func.count()).select_from(VehicleModel).where(VehicleModel.brand_id == brand.id)
     )
     if model_count:
         raise BrandInUseError()
@@ -213,9 +206,7 @@ def create_vehicle_model(
     brand = _get_brand_or_raise(db, brand_id)
 
     duplicate = db.scalar(
-        select(VehicleModel.id).where(
-            VehicleModel.brand_id == brand.id, VehicleModel.name == name
-        )
+        select(VehicleModel.id).where(VehicleModel.brand_id == brand.id, VehicleModel.name == name)
     )
     if duplicate is not None:
         raise ModelNameTakenError()
@@ -245,3 +236,31 @@ def delete_vehicle_model(db: Session, *, model_id: int) -> None:
 
     db.delete(model)
     db.commit()
+
+
+def edit_user_names(db: Session, user_id: int, first_name: str, last_name: str) -> User:
+    user = _get_user_or_raise(db, user_id)
+    if user.role == UserRole.ADMIN:
+        raise AdminEditForbiddenError()
+    user.first_name, user.last_name = first_name, last_name
+    db.commit()
+    return user
+
+
+def resolve_report(
+    db: Session, report_id: int, admin_id: int, status: ReportStatus, note: str | None
+) -> ReviewReport:
+    report = db.get(ReviewReport, report_id, with_for_update=True)
+    if not report:
+        raise ReportNotFoundError()
+    if report.status != ReportStatus.PENDING:
+        raise ReportAlreadyResolvedError()
+    report.status = status
+    report.resolution_note = note
+    report.resolved_at = utcnow()
+    report.resolved_by = admin_id
+    if report.status == ReportStatus.UPHELD:
+        db.get(Review, report.review_id).is_hidden = True
+    db.commit()
+    db.refresh(report)
+    return report

@@ -3,11 +3,12 @@ import { Empty, Icon } from './components.jsx';
 import { api } from './api.js';
 import { useSession } from './session.jsx';
 
+import { faNumber } from './utils/formatters.js';
+
 const persianDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
   year: 'numeric', month: 'long', day: 'numeric',
 });
 
-const faNumber = value => Number(value).toLocaleString('fa-IR');
 const faRating = value => Number(value ?? 0).toLocaleString('fa-IR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function formatReviewDate(value) {

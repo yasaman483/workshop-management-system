@@ -11,7 +11,6 @@ import { ReviewForm } from './reviews.jsx';
 import './dashboard.css';
 
 export const services = ['سرویس دوره‌ای', 'تعویض روغن', 'تعمیر موتور', 'برق خودرو'];
-export const faNumber = value => Number(value).toLocaleString('fa-IR');
 export const today = gregorianToday;
 
 export function SelectField({ name, label, children, value, defaultValue, onChange, required, disabled }) {

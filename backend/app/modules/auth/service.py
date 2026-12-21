@@ -5,16 +5,6 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.modules.auth.exceptions import (
-    AccountDisabledError,
-    AccountLockedError,
-    InvalidCredentialsError,
-    InvalidRefreshTokenError,
-    PhoneAlreadyExistsError,
-    RefreshTokenReuseError,
-)
-from app.modules.auth.models import RefreshToken, User, UserRole
-from app.modules.auth.schemas import UserRegister, UserBase
 from app.core.config import settings
 from app.core.security import (
     TokenError,
@@ -24,7 +14,16 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-
+from app.modules.auth.exceptions import (
+    AccountDisabledError,
+    AccountLockedError,
+    InvalidCredentialsError,
+    InvalidRefreshTokenError,
+    PhoneAlreadyExistsError,
+    RefreshTokenReuseError,
+)
+from app.modules.auth.models import RefreshToken, User, UserRole
+from app.modules.auth.schemas import UserBase, UserRegister
 
 _DUMMY_HASH = hash_password("dummy-password-1")
 
@@ -41,6 +40,7 @@ def utcnow() -> datetime:
 
 # ---------- register ----------
 
+
 def _create_user(db: Session, data: UserBase, role: UserRole) -> User:
     if db.scalar(select(User).where(User.phone == data.phone)):
         raise PhoneAlreadyExistsError()
@@ -55,7 +55,7 @@ def _create_user(db: Session, data: UserBase, role: UserRole) -> User:
     db.add(user)
     try:
         db.commit()
-    except IntegrityError: 
+    except IntegrityError:
         db.rollback()
         raise PhoneAlreadyExistsError() from None
     db.refresh(user)
@@ -71,6 +71,7 @@ def create_admin(db: Session, data: UserBase) -> User:
 
 
 # ---------- login ----------
+
 
 def _issue_tokens(db: Session, user: User) -> TokenPair:
     access = create_access_token(user.id, user.role.value, version=user.version)
@@ -109,6 +110,11 @@ def login(db: Session, phone: str, password: str) -> TokenPair:
     if not user.is_active:
         raise AccountDisabledError()
 
+    return finish_login(db, user, now)
+
+
+def finish_login(db: Session, user: User, now: datetime) -> TokenPair:
+    """Commit a successful login or password reset with its new session."""
     user.failed_login_count = 0
     user.locked_until = None
     user.last_login_at = now
@@ -117,13 +123,14 @@ def login(db: Session, phone: str, password: str) -> TokenPair:
 
 # ---------- refresh ----------
 
-def _revoke_all_sessions(db: Session, user_id: int) -> None:
+
+def revoke_refresh_tokens(db: Session, user_id: int) -> None:
+    """Stage revocation in the caller's transaction, without committing other changes."""
     db.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
         .values(revoked_at=utcnow())
     )
-    db.commit()
 
 
 def refresh(db: Session, refresh_token: str) -> TokenPair:
@@ -146,7 +153,8 @@ def refresh(db: Session, refresh_token: str) -> TokenPair:
         raise InvalidRefreshTokenError()
 
     if row.revoked_at is not None:
-        _revoke_all_sessions(db, row.user_id)
+        revoke_refresh_tokens(db, row.user_id)
+        db.commit()
         raise RefreshTokenReuseError()
 
     if user is None or row.user_id != uid:
@@ -159,6 +167,7 @@ def refresh(db: Session, refresh_token: str) -> TokenPair:
 
 
 # ----------  logout ----------
+
 
 def logout(db: Session, refresh_token: str) -> None:
     try:

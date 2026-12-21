@@ -1,13 +1,14 @@
-"""Browser checks against serve_vehicle_fixture.py, with one report per case."""
+"""Browser checks against the isolated API, with one report per case."""
+import re
 import datetime
-from pathlib import Path
 import secrets
 import sys
 import traceback
+from browser_support import REPORTS, launch, pick
 from playwright.sync_api import sync_playwright, expect
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:5174'
-REPORTS = Path('test-reports')
+
 SHOTS = REPORTS / 'screenshots'
 SHOTS.mkdir(parents=True, exist_ok=True)
 STAMP = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3, minutes=30)))
@@ -30,7 +31,7 @@ def login(page, phone=None, role='CUSTOMER'):
     page.get_by_label('رمز عبور', exact=True).fill(PASSWORD)
     page.get_by_role('button', name='ورود', exact=True).click()
     expect(page).to_have_url(BASE + {'CUSTOMER': '/customer', 'SHOP_MANAGER': '/manager', 'ADMIN': '/admin'}[role])
-    expect(page.locator('.dashboard')).to_be_visible()
+    expect(page.locator('.dashboard, .manager-portal .app')).to_be_visible()
     return phone
 
 
@@ -44,7 +45,7 @@ def close(page):
 
 
 def fill_car(page, left='۰۱', serial='٠٠٢', region='۰۳'):
-    page.get_by_label('برند خودرو', exact=True).select_option(label='Peugeot')
+    pick(page,'برند خودرو','Peugeot')
     expect(page.get_by_label('مدل خودرو', exact=True)).to_be_enabled()
     expect(page.get_by_label('مدل خودرو', exact=True).locator('option')).to_have_count(6)
     page.get_by_label('مدل خودرو', exact=True).select_option(label='206')
@@ -82,7 +83,7 @@ def lifecycle(page, notes):
     expect(page.locator('.vehicle-plate')).to_have_attribute('aria-label', 'پلاک 01ب002-04')
     assert requests[-1][0] == 'PATCH' and requests[-1][2] == {'plate_region': '04'}
     page.get_by_role('button', name='ویرایش خودرو', exact=True).click()
-    page.get_by_label('برند خودرو', exact=True).select_option(label='Saipa')
+    pick(page,'برند خودرو','Saipa')
     expect(page.get_by_label('مدل خودرو', exact=True)).to_have_value('')
     expect(page.get_by_label('مدل خودرو', exact=True).locator('option')).to_have_count(9)
     page.get_by_label('مدل خودرو', exact=True).select_option(label='Quik')
@@ -106,7 +107,7 @@ def lifecycle(page, notes):
     page.screenshot(path=str(SHOTS / 'vehicles-list-desktop.png'), full_page=True)
     close(page)
     page.get_by_role('button', name='رزرو نوبت', exact=True).first.click()
-    expect(page.get_by_label('خودرو', exact=True)).to_contain_text('Saipa Quik — 01ب002-04')
+    expect(page.get_by_label('خودرو', exact=True)).to_contain_text(re.compile('Saipa Quik — .*01.*ب.*002.*ایران 04'))
     close(page)
     open_cars(page)
     page.get_by_role('button', name='حذف خودرو', exact=True).click()
@@ -162,9 +163,9 @@ def validation_and_errors(page, notes):
 
 
 def catalog_errors(page, notes):
-    login(page)
     page.route('**/vehicles', lambda route: route.fulfill(status=503, json={'detail': 'temporary'}))
     page.route('**/vehicle-brands', lambda route: route.fulfill(status=503, json={'detail': 'temporary'}))
+    login(page)
     page.get_by_role('button', name='خودروهای من', exact=True).click()
     expect(page.get_by_role('button', name='افزودن خودرو', exact=True)).to_be_disabled()
     expect(page.get_by_role('alert')).to_have_count(2)
@@ -175,14 +176,14 @@ def catalog_errors(page, notes):
     expect(page.get_by_role('button', name='افزودن خودرو', exact=True)).to_be_enabled()
     page.get_by_role('button', name='افزودن خودرو', exact=True).click()
     page.route('**/vehicle-brands/*/models', lambda route: route.fulfill(status=503, json={'detail': 'temporary'}))
-    page.get_by_label('برند خودرو', exact=True).select_option(label='Peugeot')
+    pick(page,'برند خودرو','Peugeot')
     expect(page.get_by_role('alert')).to_be_visible()
     expect(page.get_by_label('مدل خودرو', exact=True)).to_be_disabled()
     page.unroute('**/vehicle-brands/*/models')
     page.get_by_role('button', name='دریافت دوباره مدل‌ها', exact=True).click()
     expect(page.get_by_label('مدل خودرو', exact=True).locator('option')).to_have_count(6)
-    page.get_by_label('برند خودرو', exact=True).select_option(label='Saipa')
-    page.get_by_label('برند خودرو', exact=True).select_option(label='Peugeot')
+    pick(page,'برند خودرو','Saipa')
+    pick(page,'برند خودرو','Peugeot')
     expect(page.get_by_label('مدل خودرو', exact=True).locator('option')).to_have_count(6)
     page.get_by_label('مدل خودرو', exact=True).select_option(label='206')
     expect(page.locator('.vehicle-kind')).to_contain_text('سواری')
@@ -232,11 +233,12 @@ def ownership(page, notes):
 cases = [('vehicles-lifecycle', lifecycle), ('vehicles-validation-errors', validation_and_errors), ('vehicles-catalog-retry', catalog_errors), ('vehicles-ownership', ownership)]
 failed = 0
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(channel='chrome', headless=True)
+    browser = launch(playwright)
     for name, case in cases:
         if len(sys.argv) > 2 and name not in sys.argv[2:]: continue
         context = browser.new_context(viewport={'width': 1440, 'height': 1000})
         page = context.new_page()
+        page.set_default_timeout(5000)
         notes = []
         result = 'PASS'
         try:
@@ -251,7 +253,7 @@ with sync_playwright() as playwright:
         finally:
             context.close()
             report = REPORTS / f'{STAMP:%Y%m%d-%H%M%S}-{name}.md'
-            report.write_text(f'# {name}\n\n- Time (Asia/Tehran): {STAMP.isoformat()}\n- URL: {BASE}\n- Result: {result}\n- Backend: original vehicles-development cd0eab6; disposable SQLite and original seed catalog.\n\n' + '\n\n'.join(notes) + '\n', encoding='utf-8')
+            report.write_text(f'# {name}\n\n- Time (Asia/Tehran): {STAMP.isoformat()}\n- URL: {BASE}\n- Result: {result}\n- Backend: current backend with disposable PostgreSQL.\n\n' + '\n\n'.join(notes) + '\n', encoding='utf-8')
             print(f'{result}: {name}; report: {report}')
     browser.close()
 sys.exit(1 if failed else 0)

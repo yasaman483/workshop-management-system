@@ -1,18 +1,16 @@
-from pydantic import BaseModel, ConfigDict, model_validator
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.modules.auth.models import UserRole
-from app.modules.auth.schemas import UserBase, UserResponse
-
-from datetime import datetime
-
-from typing import Annotated
-from pydantic import BaseModel, ConfigDict, StringConstraints
-
+from app.modules.auth.schemas import Name, UserBase, UserResponse
 from app.modules.vehicles.models import VehicleType
 
 
 class AdminCreate(UserBase):
     pass
+
 
 class AdminProfile(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -35,10 +33,9 @@ class AdminUserDetail(UserResponse):
     last_login_at: datetime | None = None
     locked_until: datetime | None = None
 
+
 class WorkshopDeactivate(BaseModel):
-    reason: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
-    ]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 class AdminWorkshop(BaseModel):
@@ -82,9 +79,7 @@ class SpecialtyOut(BaseModel):
     is_active: bool
 
 
-BrandName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)
-]
+BrandName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 VehicleModelName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
 ]
@@ -113,3 +108,13 @@ class VehicleModelOut(BaseModel):
     brand_id: int
     name: str
     vehicle_type: VehicleType
+
+
+class UserNames(BaseModel):
+    first_name: Name
+    last_name: Name
+
+
+class Decision(BaseModel):
+    status: Literal["UPHELD", "DISMISSED"]
+    note: str | None = Field(default=None, max_length=2000)

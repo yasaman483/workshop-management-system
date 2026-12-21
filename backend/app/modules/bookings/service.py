@@ -1,15 +1,19 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.modules.bookings.models import Appointment, AppointmentStatus
-from app.modules.vehicles.models import Vehicle
-from app.modules.workshops.models import Workshop, TimeSlot, SlotStatus
 from app.modules.notifications.events import add_appointment_notification
 from app.modules.notifications.models import NotificationType
+from app.modules.vehicles.models import Vehicle
+from app.modules.workshops.models import SlotStatus, TimeSlot, Workshop
+
+from .capacity import booked_count
+from .timing import TEHRAN, change_deadline_passed, slot_start
+
 
 class VehicleNotFoundError(Exception):
     pass
@@ -34,6 +38,7 @@ class SlotFullError(Exception):
 class ActiveAppointmentExistsError(Exception):
     pass
 
+
 class AppointmentNotFoundError(Exception):
     pass
 
@@ -41,8 +46,57 @@ class AppointmentNotFoundError(Exception):
 class AppointmentNotCancellableError(Exception):
     pass
 
+
 class AppointmentNotReschedulableError(Exception):
     pass
+
+
+def _lock_customer_appointment(db: Session, customer_id: int, appointment_id: int) -> Appointment:
+    # Serialize changes to this appointment before checking status or deadline.
+    # Refresh any ORM-cached instance after waiting for a concurrent writer.
+    appointment = db.scalar(
+        select(Appointment)
+        .where(
+            Appointment.id == appointment_id,
+            Appointment.customer_id == customer_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+    if appointment is None:
+        raise AppointmentNotFoundError()
+
+    return appointment
+
+
+def _lock_slot(db: Session, slot_id: int) -> TimeSlot:
+    slot = db.scalar(select(TimeSlot).where(TimeSlot.id == slot_id).with_for_update())
+
+    if slot is None:
+        raise SlotNotFoundError()
+
+    return slot
+
+
+def _has_active_booking(db: Session, vehicle_id: int) -> bool:
+    active_appointment = db.scalar(
+        select(Appointment.id)
+        .where(
+            Appointment.vehicle_id == vehicle_id,
+            Appointment.status == AppointmentStatus.BOOKED,
+        )
+        .limit(1)
+    )
+
+    return active_appointment is not None
+
+
+def _require_capacity(db: Session, slot: TimeSlot) -> None:
+    """Check under the slot lock. The database guard remains authoritative."""
+    if booked_count(db, slot.id) >= slot.capacity:
+        raise SlotFullError()
+
 
 def create_appointment(
     db: Session,
@@ -62,15 +116,7 @@ def create_appointment(
     if vehicle is None:
         raise VehicleNotFoundError()
 
-    slot = db.scalar(
-        select(TimeSlot)
-        .where(TimeSlot.id == slot_id)
-        .with_for_update()
-    )
-
-    if slot is None:
-        raise SlotNotFoundError()
-
+    slot = _lock_slot(db, slot_id)
     workshop = db.get(Workshop, slot.shop_id)
 
     if workshop is None or not workshop.is_active:
@@ -79,35 +125,13 @@ def create_appointment(
     if slot.status != SlotStatus.OPEN:
         raise SlotUnavailableError()
 
-    now_tehran = datetime.now(ZoneInfo("Asia/Tehran"))
-    slot_start = datetime.combine(
-        slot.slot_date,
-        slot.start_time,
-        tzinfo=ZoneInfo("Asia/Tehran"),
-    )
-
-    if slot_start <= now_tehran:
+    if slot_start(slot) <= datetime.now(TEHRAN):
         raise SlotUnavailableError()
 
-    active_appointment = db.scalar(
-        select(Appointment.id).where(
-            Appointment.vehicle_id == vehicle_id,
-            Appointment.status == AppointmentStatus.BOOKED,
-        ).limit(1)
-    )
-
-    if active_appointment is not None:
+    if _has_active_booking(db, vehicle_id):
         raise ActiveAppointmentExistsError()
 
-    booked_count = db.scalar(
-        select(func.count(Appointment.id)).where(
-            Appointment.slot_id == slot_id,
-            Appointment.status == AppointmentStatus.BOOKED,
-        )
-    )
-
-    if booked_count >= slot.capacity:
-        raise SlotFullError()
+    _require_capacity(db, slot)
 
     appointment = Appointment(
         customer_id=customer_id,
@@ -140,19 +164,14 @@ def create_appointment(
         if not isinstance(exc, IntegrityError):
             raise
 
-        active_appointment = db.scalar(
-            select(Appointment.id).where(
-                Appointment.vehicle_id == vehicle_id,
-                Appointment.status == AppointmentStatus.BOOKED,
-            ).limit(1)
-        )
-
-        if active_appointment is not None:
+        if _has_active_booking(db, vehicle_id):
             raise ActiveAppointmentExistsError() from exc
 
         raise
 
     return appointment
+
+
 def list_customer_appointments(
     db: Session,
     customer_id: int,
@@ -164,6 +183,8 @@ def list_customer_appointments(
             .order_by(Appointment.created_at.desc(), Appointment.id.desc())
         ).all()
     )
+
+
 def get_customer_appointment(
     db: Session,
     customer_id: int,
@@ -176,26 +197,14 @@ def get_customer_appointment(
         )
     )
 
+
 def cancel_appointment(
     db: Session,
     customer_id: int,
     appointment_id: int,
     cancel_reason: str | None = None,
 ) -> Appointment:
-    # Share the rescheduling lock so cancellation uses the latest status and slot.
-    appointment = db.scalar(
-        select(Appointment)
-        .where(
-            Appointment.id == appointment_id,
-            Appointment.customer_id == customer_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-
-    if appointment is None:
-        raise AppointmentNotFoundError()
-
+    appointment = _lock_customer_appointment(db, customer_id, appointment_id)
     if appointment.status != AppointmentStatus.BOOKED:
         raise AppointmentNotCancellableError()
 
@@ -205,17 +214,7 @@ def cancel_appointment(
     if slot is None or workshop is None:
         raise AppointmentNotCancellableError()
 
-    tehran = ZoneInfo("Asia/Tehran")
-    now_tehran = datetime.now(tehran)
-    slot_start = datetime.combine(
-        slot.slot_date,
-        slot.start_time,
-        tzinfo=tehran,
-    )
-
-    deadline = timedelta(hours=workshop.change_deadline_hours)
-
-    if slot_start - now_tehran < deadline:
+    if change_deadline_passed(slot, workshop.change_deadline_hours, datetime.now(TEHRAN)):
         raise AppointmentNotCancellableError()
 
     appointment.status = AppointmentStatus.CANCELLED
@@ -240,27 +239,14 @@ def cancel_appointment(
 
     return appointment
 
+
 def reschedule_appointment(
     db: Session,
     customer_id: int,
     appointment_id: int,
     new_slot_id: int,
 ) -> Appointment:
-    # Serialize changes to this appointment before checking status or deadline.
-    # Refresh any ORM-cached instance after waiting for a concurrent writer.
-    appointment = db.scalar(
-        select(Appointment)
-        .where(
-            Appointment.id == appointment_id,
-            Appointment.customer_id == customer_id,
-        )
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-
-    if appointment is None:
-        raise AppointmentNotFoundError()
-
+    appointment = _lock_customer_appointment(db, customer_id, appointment_id)
     if appointment.status != AppointmentStatus.BOOKED:
         raise AppointmentNotReschedulableError()
 
@@ -270,15 +256,7 @@ def reschedule_appointment(
     if old_slot is None or workshop is None:
         raise AppointmentNotReschedulableError()
 
-    new_slot = db.scalar(
-        select(TimeSlot)
-        .where(TimeSlot.id == new_slot_id)
-        .with_for_update()
-    )
-
-    if new_slot is None:
-        raise SlotNotFoundError()
-
+    new_slot = _lock_slot(db, new_slot_id)
     if new_slot.shop_id != appointment.shop_id:
         raise SlotUnavailableError()
 
@@ -291,38 +269,12 @@ def reschedule_appointment(
     if new_slot.status != SlotStatus.OPEN:
         raise SlotUnavailableError()
 
-    tehran = ZoneInfo("Asia/Tehran")
-    now_tehran = datetime.now(tehran)
-
-    old_slot_start = datetime.combine(
-        old_slot.slot_date,
-        old_slot.start_time,
-        tzinfo=tehran,
-    )
-
-    new_slot_start = datetime.combine(
-        new_slot.slot_date,
-        new_slot.start_time,
-        tzinfo=tehran,
-    )
-
-    deadline = timedelta(hours=workshop.change_deadline_hours)
-
-    if old_slot_start - now_tehran < deadline:
+    now = datetime.now(TEHRAN)
+    if change_deadline_passed(old_slot, workshop.change_deadline_hours, now):
         raise AppointmentNotReschedulableError()
-
-    if new_slot_start <= now_tehran:
+    if slot_start(new_slot) <= now:
         raise SlotUnavailableError()
-
-    booked_count = db.scalar(
-        select(func.count(Appointment.id)).where(
-            Appointment.slot_id == new_slot.id,
-            Appointment.status == AppointmentStatus.BOOKED,
-        )
-    )
-
-    if booked_count >= new_slot.capacity:
-        raise SlotFullError()
+    _require_capacity(db, new_slot)
 
     appointment.slot_id = new_slot.id
     appointment.reminder_sent_at = None

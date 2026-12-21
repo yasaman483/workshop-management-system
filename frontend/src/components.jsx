@@ -27,12 +27,12 @@ const paths = {
 };
 
 export function Icon({ name, className = '' }) {
-  if (name === 'wrench') return <img aria-hidden="true" className={`icon wrench-icon ${className}`} src="/images/wrench-logo.png" alt="" />;
+  if (name === 'wrench') return <img aria-hidden="true" className={`icon wrench-icon ${className}`} src="/images/wrench-logo.webp" alt="" />;
   return <svg aria-hidden="true" className={`icon ${className}`} viewBox="0 0 24 24" fill={name === 'home' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{paths[name] || paths.document}</svg>;
 }
 
 export function Brand() {
-  return <span className="brand-lockup"><span className="brand-mark"><img src="/images/wrench-logo.png" alt="" /></span><span>مکامن</span></span>;
+  return <span className="brand-lockup"><span className="brand-mark"><img src="/images/wrench-logo.webp" alt="" /></span><span>مکامن</span></span>;
 }
 
 export function SectionTitle({ children, action }) {

@@ -4,7 +4,7 @@ Dates are never stored here: schedules, holidays and appointments are described
 relative to "today" (Asia/Tehran) and resolved by the seed runner.
 Weekdays follow the project convention (``iran_weekday``): 0 = Saturday ... 6 = Friday.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 SAT, SUN, MON, TUE, WED, THU, FRI = range(7)
 

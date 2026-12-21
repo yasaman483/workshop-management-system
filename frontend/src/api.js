@@ -1,4 +1,3 @@
-// Auth: users-management-api 1d7d605. Vehicles: vehicles-development cd0eab6.
 let accessToken = null;
 let refreshRequest = null;
 
@@ -28,6 +27,10 @@ function errorMessage(status, body, path = '') {
     if (detail === 'Holiday controls this slot') return 'این بازه به دلیل تعطیلی مسدود است.';
     if (detail === 'Appointment already finalized') return 'وضعیت نوبت قبلاً نهایی شده است.';
     if (detail === 'Appointment has not started') return 'پس از شروع نوبت می‌توانید مراجعه یا عدم مراجعه را ثبت کنید.';
+    if (status === 413) return 'حجم یا ابعاد تصویر بیش از حد مجاز است.';
+    if (status === 415) return 'فرمت تصویر پشتیبانی نمی‌شود.';
+    if (status === 403) return 'اجازهٔ انجام این عملیات را ندارید.';
+    if (detail) return detail;
     return 'دریافت یا ذخیرهٔ اطلاعات تعمیرگاه انجام نشد. دوباره تلاش کنید.';
   }
   if (path.startsWith('/admin')) {
@@ -136,7 +139,13 @@ function errorMessage(status, body, path = '') {
   return 'ارتباط با سرویس حساب کاربری برقرار نشد. دوباره تلاش کنید.';
 }
 
-async function request(path, { method = 'GET', body, authenticated = false, retry = true } = {}) {
+/**
+ * @template [T=any]
+ * @param {string} path
+ * @param {{method?: string, body?: unknown, form?: FormData, authenticated?: boolean, retry?: boolean}} [options]
+ * @returns {Promise<T>}
+ */
+export async function request(path, { method = 'GET', body, form, authenticated = false, retry = true } = {}) {
   let response;
   try {
     response = await fetch(path, {
@@ -147,7 +156,7 @@ async function request(path, { method = 'GET', body, authenticated = false, retr
         ...(body ? { 'Content-Type': 'application/json' } : {}),
         ...(authenticated && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
-      ...(body ? { body: JSON.stringify(body) } : {}),
+      body: form ?? (body ? JSON.stringify(body) : undefined),
     });
   } catch {
     throw new ApiError(errorMessage(0, null, path));
@@ -158,7 +167,7 @@ async function request(path, { method = 'GET', body, authenticated = false, retr
       if (path.startsWith('/vehicle')) throw new ApiError(errorMessage(failure.status, null, path), failure.status);
       throw failure;
     }
-    return request(path, { method, body, authenticated, retry: false });
+    return request(path, { method, body, form, authenticated, retry: false });
   }
   if (response.status === 204) return null;
   let data;
@@ -168,7 +177,7 @@ async function request(path, { method = 'GET', body, authenticated = false, retr
 }
 
 export const normalizeDigits = value => value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) - (digit >= '۰' ? 1776 : 1632)));
-export const normalizePhone = value => normalizeDigits(value.trim());
+export const normalizePhone = value => normalizeDigits(value.trim()).replace(/^\+98/, '0');
 
 export const rolePath = role => ({ CUSTOMER: '/customer', SHOP_MANAGER: '/manager', ADMIN: '/admin' })[role];
 
@@ -208,6 +217,10 @@ export const api = {
   listWorkshopCities: () => request('/workshops/cities'),
   listWorkshopSpecialties: () => request('/workshops/specialties'),
   workshopAvailability: (workshopId, fromDate, toDate = fromDate) => request(`/workshops/${workshopId}/availability?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`),
+  workshopAppointments: (id, status = 'BOOKED', offset = 0) => {
+    const params = new URLSearchParams({ status, offset: String(offset), limit: '21' });
+    return request(`/workshops/${id}/appointments?${params}`, { authenticated: true });
+  },
   listAppointments: () => request('/appointments', { authenticated: true }),
   adminMe: () => request('/admin/me', { authenticated: true }),
   createAdmin: body => request('/admin/admins', { method: 'POST', body, authenticated: true }),

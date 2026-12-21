@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api, normalizePhone, type AuthUser } from './api'
+import { api, normalizePhone } from './api.js'
+import type { AuthUser } from './workshopApi'
 import { RoleChoice } from './Auth.jsx'
 import './auth.css'
 
@@ -7,7 +8,7 @@ function Brand() {
   return (
     <span className="brand-lockup">
       <span className="brand-mark">
-        <img src="/images/wrench-logo.png" alt="" />
+        <img src="/images/wrench-logo.webp" alt="" />
       </span>
       <span>مکامن</span>
     </span>
@@ -75,7 +76,7 @@ function Promo({ compact }: { compact: boolean }) {
     <aside className={`promo ${compact ? 'compact' : ''}`} aria-label="خدمات مکامن">
       <div className="promo-photo">
         <span className="dot-pattern" aria-hidden="true" />
-        <img src="/images/mechanic.png" alt="تعمیرکار در حال سرویس موتور خودرو" />
+        <img src="/images/mechanic.webp" alt="تعمیرکار در حال سرویس موتور خودرو" />
       </div>
       <div className="promo-copy">
         <h2>خودروی شما، شایسته بهترین مراقبت‌هاست</h2>
@@ -185,18 +186,6 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
         accountCreated = true
       }
       const profile = await api.login(phone, data.password)
-      if (!signup && data.role && profile.role !== 'ADMIN' && profile.role !== data.role) {
-        try {
-          await api.logout()
-        } catch {
-          /* Keep the role mismatch visible if logout is unavailable. */
-        }
-        throw new Error(
-          profile.role === 'SHOP_MANAGER'
-            ? 'این حساب مدیر تعمیرگاه است؛ گزینهٔ مدیر تعمیرگاه را انتخاب کنید.'
-            : 'این حساب مالک خودرو است؛ گزینهٔ مالک خودرو را انتخاب کنید.',
-        )
-      }
       try {
         if (data.remember) localStorage.setItem('makamen.remembered', phone)
         else localStorage.removeItem('makamen.remembered')
@@ -261,7 +250,7 @@ export default function Auth({ signup, navigate, onAuthenticated }: AuthProps) {
             required
             maxLength={11}
           />
-          <RoleChoice signup={signup} />
+          {signup && <RoleChoice />}
           <div className="password-field">
             <input
               name="password"

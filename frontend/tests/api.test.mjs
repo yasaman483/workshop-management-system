@@ -81,3 +81,21 @@ test('logout accepts 204 and clears the in-memory bearer token', async t => {
   await api.logout();
   await api.me();
 });
+
+test('workshop image upload retries the same multipart body with a renewed session', async t => {
+  const { request } = await import('../src/api.js');
+  const form = new FormData();
+  form.append('file', new Blob(['image']), 'photo.jpg');
+  let uploads = 0;
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (path === '/auth/refresh') return json({ access_token: 'renewed' });
+    assert.equal(path, '/workshops/7/images');
+    assert.equal(options.body, form);
+    assert.equal(options.headers['Content-Type'], undefined);
+    if (++uploads === 1) return json({}, 401);
+    assert.equal(options.headers.Authorization, 'Bearer renewed');
+    return json({ id: 8 });
+  });
+  assert.deepEqual(await request('/workshops/7/images', { method: 'POST', authenticated: true, form }), { id: 8 });
+  assert.equal(uploads, 2);
+});

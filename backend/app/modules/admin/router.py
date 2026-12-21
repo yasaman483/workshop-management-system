@@ -1,22 +1,50 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.modules.admin import repository
+from app.modules.admin import service as admin_service
+from app.modules.admin.dependencies import require_admin
+from app.modules.admin.exceptions import (
+    AdminEditForbiddenError,
+    BrandInUseError,
+    BrandNameTakenError,
+    BrandNotFoundError,
+    CannotDeactivateFixedAdminError,
+    CannotDeactivateSelfError,
+    ModelInUseError,
+    ModelNameTakenError,
+    ModelNotFoundError,
+    ReportAlreadyResolvedError,
+    ReportNotFoundError,
+    SpecialtyInUseError,
+    SpecialtyNameTakenError,
+    SpecialtyNotFoundError,
+    UserNotFoundError,
+    WorkshopNotFoundError,
+)
+from app.modules.admin.schemas import (
+    AdminCreate,
+    AdminProfile,
+    AdminUserDetail,
+    AdminWorkshop,
+    BrandCreate,
+    BrandOut,
+    Decision,
+    SpecialtyCreate,
+    SpecialtyOut,
+    SpecialtyUpdate,
+    UserListResponse,
+    UserNames,
+    VehicleModelCreate,
+    VehicleModelOut,
+    WorkshopDeactivate,
+)
 from app.modules.auth import service as auth_service
 from app.modules.auth.exceptions import PhoneAlreadyExistsError
 from app.modules.auth.models import User, UserRole
 from app.modules.auth.schemas import UserResponse
-
-from app.modules.admin import repository
-from app.modules.admin import service as admin_service
-from app.modules.admin.exceptions import (CannotDeactivateSelfError, UserNotFoundError, WorkshopNotFoundError, 
-                                          SpecialtyInUseError,SpecialtyNameTakenError, SpecialtyNotFoundError, 
-                                          BrandNameTakenError, BrandNotFoundError, BrandInUseError, 
-                                          ModelNotFoundError, ModelNameTakenError, ModelInUseError, CannotDeactivateFixedAdminError)
-from app.modules.admin.dependencies import require_admin
-from app.modules.admin.schemas import (AdminCreate, AdminProfile, AdminUserDetail, UserListResponse,
-                                        AdminWorkshop, WorkshopDeactivate, SpecialtyCreate, SpecialtyOut, 
-                                        SpecialtyUpdate, BrandOut, BrandCreate, VehicleModelOut, VehicleModelCreate)
+from app.modules.reviews.models import ReportStatus
 
 router = APIRouter(
     prefix="/admin",
@@ -69,9 +97,7 @@ def read_users(
 def read_user(user_id: int, db: Session = Depends(get_db)):
     user = repository.get_user(db, user_id)
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return user
 
 
@@ -116,9 +142,7 @@ def deactivate_workshop(
     db: Session = Depends(get_db),
 ):
     try:
-        return admin_service.deactivate_workshop(
-            db, workshop_id=workshop_id, reason=data.reason
-        )
+        return admin_service.deactivate_workshop(db, workshop_id=workshop_id, reason=data.reason)
     except WorkshopNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Workshop not found"
@@ -134,10 +158,9 @@ def activate_workshop(workshop_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND, detail="Workshop not found"
         ) from None
 
+
 def _specialty_not_found() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Specialty not found"
-    )
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Specialty not found")
 
 
 def _specialty_name_taken() -> HTTPException:
@@ -165,9 +188,7 @@ def create_specialty(data: SpecialtyCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/specialties/{specialty_id}", response_model=SpecialtyOut)
-def update_specialty(
-    specialty_id: int, data: SpecialtyUpdate, db: Session = Depends(get_db)
-):
+def update_specialty(specialty_id: int, data: SpecialtyUpdate, db: Session = Depends(get_db)):
     try:
         return admin_service.update_specialty(
             db, specialty_id=specialty_id, name=data.name, is_active=data.is_active
@@ -191,10 +212,9 @@ def delete_specialty(specialty_id: int, db: Session = Depends(get_db)):
         ) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
+
 def _brand_not_found() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle brand not found"
-    )
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle brand not found")
 
 
 @router.post(
@@ -231,9 +251,7 @@ def delete_brand(brand_id: int, db: Session = Depends(get_db)):
     response_model=VehicleModelOut,
     status_code=status.HTTP_201_CREATED,
 )
-def create_vehicle_model(
-    brand_id: int, data: VehicleModelCreate, db: Session = Depends(get_db)
-):
+def create_vehicle_model(brand_id: int, data: VehicleModelCreate, db: Session = Depends(get_db)):
     try:
         return admin_service.create_vehicle_model(
             db, brand_id=brand_id, name=data.name, vehicle_type=data.vehicle_type
@@ -262,66 +280,48 @@ def delete_vehicle_model(model_id: int, db: Session = Depends(get_db)):
         ) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-from typing import Literal
-from pydantic import BaseModel, Field
-from sqlalchemy import select
-from app.modules.auth.schemas import Name
-from app.modules.reviews.models import Review, ReviewReport, ReportStatus
-from app.modules.workshops.models import Workshop
-
 
 @router.get("/workshops", response_model=list[AdminWorkshop])
-def workshops(db: Session = Depends(get_db), offset: int = Query(0, ge=0),
-              limit: int = Query(50, ge=1, le=200)):
-    return db.scalars(select(Workshop).order_by(Workshop.id).offset(offset).limit(limit)).all()
-
-
-class UserNames(BaseModel):
-    first_name: Name
-    last_name: Name
+def workshops(
+    db: Session = Depends(get_db),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    return repository.list_workshops(db, offset, limit)
 
 
 @router.patch("/users/{user_id}", response_model=UserResponse)
 def edit_user(user_id: int, data: UserNames, db: Session = Depends(get_db)):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
-    if user.role == UserRole.ADMIN:
-        raise HTTPException(403, "Use administrator self-service")
-    user.first_name, user.last_name = data.first_name, data.last_name
-    db.commit()
-    return user
+    try:
+        return admin_service.edit_user_names(db, user_id, data.first_name, data.last_name)
+    except UserNotFoundError as error:
+        raise HTTPException(404, "User not found") from error
+    except AdminEditForbiddenError as error:
+        raise HTTPException(403, "Use administrator self-service") from error
 
 
 @router.get("/review-reports")
-def reports(state: ReportStatus | None = None, offset: int = Query(0, ge=0),
-            limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
-    query = select(ReviewReport, Review).join(Review)
-    if state:
-        query = query.where(ReviewReport.status == state)
-    return [{"report": report, "review": review} for report, review in
-            db.execute(query.order_by(ReviewReport.id.desc()).offset(offset).limit(limit))]
-
-
-class Decision(BaseModel):
-    status: Literal["UPHELD", "DISMISSED"]
-    note: str | None = Field(default=None, max_length=2000)
+def reports(
+    state: ReportStatus | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    return repository.list_review_reports(db, state, offset, limit)
 
 
 @router.patch("/review-reports/{report_id}")
-def resolve(report_id: int, data: Decision, admin: User = Depends(require_admin),
-            db: Session = Depends(get_db)):
-    report = db.get(ReviewReport, report_id, with_for_update=True)
-    if not report:
-        raise HTTPException(404, "Report not found")
-    if report.status != ReportStatus.PENDING:
-        raise HTTPException(409, "Report already resolved")
-    report.status = ReportStatus(data.status)
-    report.resolution_note = data.note
-    report.resolved_at = auth_service.utcnow()
-    report.resolved_by = admin.id
-    if report.status == ReportStatus.UPHELD:
-        db.get(Review, report.review_id).is_hidden = True
-    db.commit()
-    db.refresh(report)
-    return report
+def resolve(
+    report_id: int,
+    data: Decision,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        return admin_service.resolve_report(
+            db, report_id, admin.id, ReportStatus(data.status), data.note
+        )
+    except ReportNotFoundError as error:
+        raise HTTPException(404, "Report not found") from error
+    except ReportAlreadyResolvedError as error:
+        raise HTTPException(409, "Report already resolved") from error
