@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal } from './components.jsx';
+import { Icon, Modal } from './components.jsx';
 import SearchPicker from './SearchPicker.jsx';
 import WorkshopBrowser, { useWorkshopFilters } from './WorkshopBrowser.jsx';
 import './landing.css';
@@ -17,13 +17,12 @@ type LandingProps = { navigate: (path: string) => void };
 
 const links = [
   ['home', 'خانه'], ['services', 'خدمات'], ['steps', 'نحوهٔ کار'],
-  ['features', 'امکانات'], ['owners', 'برای تعمیرگاه‌داران'],
+  ['owners', 'برای مدیران تعمیرگاه'],
 ];
-const services = ['مکانیکی خودرو', 'تعمیر موتور', 'تعمیر گیربکس', 'سیستم ترمز', 'برق خودرو', 'کولر و بخاری', 'صافکاری و نقاشی', 'تعویض روغن و سرویس', 'میزان فرمان و بالانس', 'باتری\u200cسازی', 'لاستیک و پنچرگیری'];
 
 function Filter({ icon, label, items, value, onChange }: FilterProps) {
   return <div className="field brand-picker">
-    <svg className="i"><use href={'#' + icon} /></svg>
+    {icon === 'wrench' ? <Icon name="wrench" /> : <svg className="i" aria-hidden="true"><use href="#pin" /></svg>}
     <SearchPicker id={'landing-' + icon} label={label} placeholder={label}
       options={items.map(item => ({ value: String(item.id), label: item.name }))}
       value={value} onChange={onChange} />
@@ -35,21 +34,16 @@ export default function Landing({ navigate }: LandingProps) {
   const specialties: readonly FilterItem[] = filters.specialties;
   const [menu, setMenu] = useState(false);
   const [browse, setBrowse] = useState<BrowseMode>('');
-  const [query, setQuery] = useState('');
-
-  function searchService(name: string) {
-    const match = specialties.find(item => item.name === name);
-    filters.setService(match ? String(match.id) : '');
-    setQuery(match ? '' : name);
+  function searchService(id: number) {
+    filters.setService(String(id));
     setBrowse('all');
   }
 
   return <>
-    <main className="landing" onKeyDown={event => { if (event.key === 'Escape') setMenu(false); }}>
+    <main className="phone landing" onKeyDown={event => { if (event.key === 'Escape') setMenu(false); }}>
       <svg width="0" height="0" style={{ position: 'absolute' }}><defs>
       <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
       <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></symbol>
-      <symbol id="wrench" viewBox="0 0 24 24"><path d="M14 3a7 7 0 0 0-8 9L2 17a3 3 0 0 0 5 5l6-7a7 7 0 0 0 8-9l-5 4-3-3z"/></symbol>
       <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18m-14 4h3m4 0h3m-10 3h3"/></symbol>
       <symbol id="calc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18m-14 5 3 3 6-6"/></symbol>
       <symbol id="car" viewBox="0 0 24 24"><path d="m4 10 2-6h12l2 6m-17 0h18v8H3zm2 8v3h3v-3m8 0v3h3v-3M6 14h2m8 0h2M4 7h16"/></symbol>
@@ -62,7 +56,7 @@ export default function Landing({ navigate }: LandingProps) {
       <symbol id="mn" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol><symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
       </defs></svg>
 
-      <header id="home" className="hero">
+      <header id="home">
        <div className="wrap">
         <nav className="topnav" aria-label="ناوبری اصلی">
           <a className="landing-brand" href="#home"><img src="/images/wrench-logo.webp" alt="" />مکامن</a>
@@ -75,9 +69,12 @@ export default function Landing({ navigate }: LandingProps) {
           {menu && <div className="mobile-links" onClick={() => setMenu(false)}>
             {links.map(([id, label]) => <a key={id} href={'#' + id}>{label}</a>)}
             <a href="/login">ورود</a>
-            <a href="/guest">ادامه به‌عنوان مهمان</a>
           </div>}
         </nav>
+       </div>
+      </header>
+      <div className="hero">
+       <div className="wrap">
         <div>
          <span className="intro-tag"><b></b>نوبت‌دهی آنلاین تعمیرگاه‌های خودرو</span>
          <h1>بهترین خدمات را برای <em>خودروی خود</em> پیدا کنید.</h1>
@@ -85,7 +82,7 @@ export default function Landing({ navigate }: LandingProps) {
          <div className="search" id="find">
           <div className="row">
             <Filter icon="pin" label="انتخاب شهر" items={filters.cities} value={filters.city} onChange={filters.setCity} />
-            <Filter icon="wrench" label="نوع خدمت" items={specialties} value={filters.service} onChange={filters.setService} />
+            <Filter icon="wrench" label="نوع خدمات" items={specialties} value={filters.service} onChange={filters.setService} />
           </div>
           {filters.error && <button className="retry" onClick={filters.retry}>دریافت دوبارهٔ فهرست شهرها و خدمات</button>}
           <div className="act">
@@ -93,7 +90,6 @@ export default function Landing({ navigate }: LandingProps) {
             <button className="btn" onClick={() => setBrowse('suggest')}>تعمیرگاه‌های پیشنهادی</button>
           </div>
          </div>
-         <a className="guest-link" href="/guest">ادامه به‌عنوان مهمان <span aria-hidden="true">←</span></a>
         </div>
         <div className="photo" role="img" aria-label="تصویر نمونهٔ تعمیرکار، فاصله و زمان نوبت">
          <div className="img"></div>
@@ -101,16 +97,16 @@ export default function Landing({ navigate }: LandingProps) {
          <div className="float f2"><div className="ic"><svg className="i"><use href="#pin"/></svg></div><div><small>فاصله تا شما</small><strong>۲٫۴ کیلومتر</strong><div className="stars">★★★★★</div></div></div>
         </div>
        </div>
-      </header>
+      </div>
 
       <section id="services"><div className="wrap">
        <div className="sh"><small>خدمات</small><h2>خدمات مورد نیاز خودروی شما</h2><p>از سرویس دوره‌ای تا صافکاری و نقاشی، تخصص مورد نیازتان را انتخاب کنید تا تعمیرگاه‌های مرتبط را ببینید.</p></div>
        <div className="chips">
-         {services.map(name => <button className="chip" key={name} onClick={() => searchService(name)}>
-          <svg className="i"><use href="#wrench"/></svg>{name}
+         {specialties.slice(0, 11).map(item => <button className="chip" key={item.id} onClick={() => searchService(item.id)}>
+          <Icon name="wrench" />{item.name}
          </button>)}
          <button className="chip more" onClick={() => setBrowse('services')}>
-           {filters.disabled ? 'مشاهدهٔ تخصص‌ها' : `مشاهدهٔ همهٔ ${specialties.length.toLocaleString('fa-IR')} تخصص`}
+           مشاهدهٔ همهٔ تخصص‌ها
          </button>
        </div>
       </div></section>
@@ -118,24 +114,12 @@ export default function Landing({ navigate }: LandingProps) {
       <section id="steps"><div className="wrap">
        <div className="sh"><small>نحوهٔ کار</small><h2>در سه قدم نوبت بگیرید</h2><p>بدون نیاز به تماس تلفنی</p></div>
        <div className="steps">
-        <div className="step"><div className="n">۱</div><h3>تعمیرگاه را پیدا کنید</h3><p>شهر و نوع خدمت را انتخاب کنید یا تعمیرگاه‌های پیشنهادی را ببینید.</p>
+        <div className="step"><div className="n">۱</div><h3>تعمیرگاه را پیدا کنید</h3><p>شهر و نوع خدمات را انتخاب کنید یا تعمیرگاه‌های پیشنهادی را ببینید.</p>
          <div className="mini"><div className="r"><span className="dot"><svg className="i" style={{ width: '18px', height: '18px' }}><use href="#store"/></svg></span><div><b>تعمیرگاه نمونه</b><div className="stars" style={{ fontSize: '12px' }}>★★★★☆</div></div></div></div></div>
-        <div className="step"><div className="n">۲</div><h3>زمان نوبت را انتخاب کنید</h3><p>خودرویتان را انتخاب کنید و از میان زمان‌های آزاد در تقویم شمسی، زمان مناسب را برگزینید.</p>
+        <div className="step"><div className="n">۲</div><h3>زمان نوبت را انتخاب کنید</h3><p>خودرویتان را انتخاب کنید و از میان زمان‌های آزاد، زمان مناسب را برگزینید.</p>
          <div className="mini"><div className="t"><span>بازه‌های چهارساعته</span><span>آذر ۱۴۰۵</span></div><div className="slots"><div className="off">۰۸–۱۲</div><div className="on">۱۲–۱۶</div><div>۱۶–۲۰</div></div></div></div>
         <div className="step"><div className="n">۳</div><h3>نوبتتان را ثبت کنید</h3><p>پس از ثبت نوبت، جزئیات آن را در بخش «نوبت‌های من» ببینید و در زمان تعیین‌شده به تعمیرگاه بروید.</p>
          <div className="mini"><div className="r"><span className="dot"><svg className="i" style={{ width: '18px', height: '18px' }}><use href="#bell"/></svg></span><div><b>یادآور نوبت</b><div style={{ color: 'var(--mute)', fontSize: '12px' }}>فردا ساعت ۱۲ نوبت دارید.</div></div></div></div></div>
-       </div>
-      </div></section>
-
-      <section id="features"><div className="wrap">
-       <div className="sh"><small>امکانات</small><h2>مدیریت خودرو و نوبت‌ها در یک‌جا</h2></div>
-       <div className="feat">
-        <div className="feature-card"><div className="ic"><svg className="i"><use href="#cal"/></svg></div><h3>رزرو با تقویم شمسی</h3><p>زمان‌های آزاد هر تعمیرگاه را با توجه به روزهای کاری و تعطیلی آن ببینید.</p></div>
-        <div className="feature-card"><div className="ic"><svg className="i"><use href="#pin"/></svg></div><h3>تعمیرگاه‌های نزدیک</h3><p>با اجازهٔ دسترسی به موقعیت مکانی، تعمیرگاه‌های نزدیک و اولین نوبت‌های آزاد آن‌ها را ببینید.</p></div>
-        <div className="feature-card"><div className="ic"><svg className="i"><use href="#car"/></svg></div><h3>خودروهای من</h3><p>برند، مدل و پلاک خودروهایتان را یک‌بار ثبت کنید و برای نوبت‌های بعدی، خودروی مورد نظر را از فهرست انتخاب کنید.</p></div>
-        <div className="feature-card"><div className="ic"><svg className="i"><use href="#bell"/></svg></div><h3>اعلان و پیامک یادآور</h3><p>اعلان‌های ثبت، تغییر و لغو نوبت را ببینید و پیش از موعد، یادآوری دریافت کنید.</p></div>
-        <div className="feature-card"><div className="ic"><svg className="i"><use href="#star"/></svg></div><h3>نظر و امتیاز مشتریان</h3><p>برای انتخاب تعمیرگاه، نظر دیگران را بخوانید و پس از دریافت خدمات، به تعمیرگاه امتیاز بدهید.</p></div>
-        <div className="feature-card"><div className="ic"><svg className="i"><use href="#doc"/></svg></div><h3>سوابق خدمات</h3><p>تاریخچهٔ نوبت‌ها و خدمات هر خودرو همیشه در دسترس شماست.</p></div>
        </div>
       </div></section>
 
@@ -152,17 +136,6 @@ export default function Landing({ navigate }: LandingProps) {
         </ul>
         <a className="btn w lg" href="/signup">ثبت‌نام به‌عنوان مدیر تعمیرگاه</a>
        </div>
-       <div className="dash" aria-label="نمونهٔ پنل مدیر تعمیرگاه">
-        <div className="hd"><strong>پنل مدیر تعمیرگاه</strong><span>این هفته</span></div>
-        <div className="kp"><div><small>نوبت‌های امروز</small><b>۸</b></div><div><small>ظرفیت آزاد</small><b>۴</b></div><div><small>امتیاز</small><b>۴٫۷</b></div></div>
-        <div className="tbl">
-         <div className="tr th"><span>مشتری</span><span>خدمت</span><span>بازه</span><span>وضعیت</span></div>
-         <div className="tr"><span>علی رضایی</span><span>تعویض روغن</span><span>۰۸–۱۲</span><span><i className="pill g">تأییدشده</i></span></div>
-         <div className="tr"><span>مریم احمدی</span><span>سیستم ترمز</span><span>۰۸–۱۲</span><span><i className="pill b">در حال انجام</i></span></div>
-         <div className="tr"><span>محمد حسینی</span><span>برق خودرو</span><span>۱۲–۱۶</span><span><i className="pill y">در انتظار</i></span></div>
-         <div className="tr"><span>زهرا موسوی</span><span>بالانس چرخ</span><span>۱۶–۲۰</span><span><i className="pill g">تأییدشده</i></span></div>
-        </div>
-       </div>
       </div>
 
       <div className="cta">
@@ -177,18 +150,18 @@ export default function Landing({ navigate }: LandingProps) {
         <div><h4>حساب کاربری</h4><ul><li><a href="/login">ورود</a></li><li><a href="/signup">ثبت‌نام</a></li><li><a href="/customer">نوبت‌های من</a></li></ul></div>
         <div><h4>برای تعمیرگاه‌ها</h4><ul><li><a href="/signup">ثبت تعمیرگاه</a></li><li><a href="/manager#appointments">مدیریت نوبت‌ها</a></li><li><a href="/manager#schedule">برنامهٔ کاری</a></li></ul></div>
        </div>
-       <div className="c">© مکامن — تمامی حقوق محفوظ است.</div>
+       <div className="c">مکامن — تمامی حقوق محفوظ است.</div>
       </div></footer>
     </main>
     {browse && <Modal title={browse === 'suggest' ? 'تعمیرگاه‌های پیشنهادی' : browse === 'services' ? 'انتخاب تخصص' : 'تعمیرگاه‌ها'}
-      onClose={() => { setBrowse(''); setQuery(''); }}>
+      onClose={() => setBrowse('')}>
       {browse === 'services' ? <div className="panel-list">
         {filters.error ? <button className="secondary" onClick={filters.retry}>تلاش دوباره</button>
           : filters.disabled ? <p>در حال دریافت تخصص‌ها…</p>
           : specialties.length ? specialties.map(item =>
-            <button key={item.id} className="secondary" onClick={() => searchService(item.name)}>{item.name}</button>)
+            <button key={item.id} className="secondary" onClick={() => searchService(item.id)}>{item.name}</button>)
           : <p>تخصصی ثبت نشده است.</p>}
-      </div> : <WorkshopBrowser filters={filters} initialQuery={query} suggestions={browse === 'suggest'}
+      </div> : <WorkshopBrowser filters={filters} suggestions={browse === 'suggest'}
         onBook={() => navigate('/login')} />}
     </Modal>}
   </>;
