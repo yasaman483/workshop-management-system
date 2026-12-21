@@ -81,7 +81,7 @@ export default function SearchablePicker({
   }
 
   return (
-    <div className="search-picker" ref={rootRef}>
+    <div className={multiple ? 'search-picker multi-picker' : 'search-picker'} ref={rootRef}>
       <input
         ref={inputRef}
         id={id}
