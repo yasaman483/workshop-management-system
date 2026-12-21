@@ -1,9 +1,17 @@
-fastapi
-uvicorn[standard]
-sqlalchemy
-psycopg[binary]
-alembic
-pydantic-settings
-python-dotenv
-pytest
-httpx
+# Runtime, CPython 3.12
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
+alembic==1.20.1
+pydantic==2.14.4
+pydantic-settings==2.16.4
+python-dotenv==1.2.4
+httpx==0.29.0
+PyJWT==2.15.1
+bcrypt==5.1.0
+Pillow==13.0.0
+python-multipart==0.0.37
+jdatetime==6.1.1
+APScheduler==3.11.3
+tzdata==2025.2 ; sys_platform == "win32"

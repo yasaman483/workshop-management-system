@@ -355,3 +355,13 @@ def test_a_shop_cannot_have_two_overlapping_slots(
             ),
             {"shop_id": shop, "template_id": template_id, "slot_date": SAT},
         )
+
+
+def test_closing_remainder_reaches_availability(db, shop, make_working_day, make_template):
+    _open_weekdays(shop, make_working_day, close_time="14:00")
+    make_template(shop, weekday=0, start_time="08:00", end_time="12:00")
+    make_template(shop, weekday=0, start_time="12:00", end_time="14:00")
+    assert _generate(db, shop, SAT, SAT) == 2
+    from app.modules.workshops.service import list_public_slot_availability
+    rows = list_public_slot_availability(db, shop, SAT, SAT)
+    assert [row["end_time"] for row in rows] == [datetime.time(12), datetime.time(14)]

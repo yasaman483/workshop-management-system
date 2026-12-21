@@ -1,0 +1,15 @@
+{
+  "test": "test_postgres_http_concurrent_reservations[vehicle]",
+  "transport": "TCP HTTP to isolated uvicorn server",
+  "database": "temporary PostgreSQL with init SQL and all migrations",
+  "trace": [
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "status": 200,
+      "response": {
+        "token_received": true
+      }
+    }
+  ]
+}
