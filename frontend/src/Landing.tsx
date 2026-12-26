@@ -161,7 +161,7 @@ export default function Landing({ navigate }: LandingProps) {
           : specialties.length ? specialties.map(item =>
             <button key={item.id} className="secondary" onClick={() => searchService(item.id)}>{item.name}</button>)
           : <p>تخصصی ثبت نشده است.</p>}
-      </div> : <WorkshopBrowser filters={filters} suggestions={browse === 'suggest'}
+      </div> : <WorkshopBrowser filters={filters} suggestions={browse === 'suggest'} showGuestMap
         onBook={() => navigate('/login')} />}
     </Modal>}
   </>;

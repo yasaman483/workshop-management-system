@@ -4,6 +4,7 @@ import { Empty } from './components.jsx';
 import WorkshopReviews from './reviews.jsx';
 import { formatJalaliDate } from './dates.js';
 import SearchPicker from './SearchPicker.jsx';
+import WorkshopMap from './WorkshopMap.tsx';
 
 const weekdays = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 
@@ -77,7 +78,24 @@ async function suggested(city, service) {
   return rows;
 }
 
-export default function WorkshopBrowser({ filters, initialQuery = '', suggestions = false, onBook }) {
+function GuestWorkshopMap({ shop }) {
+  const [visible, setVisible] = useState(false);
+  const { latitude, longitude } = shop;
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+    return <p>موقعیت این تعمیرگاه روی نقشه ثبت نشده است.</p>;
+  }
+  return <div className="guest-workshop-map">
+    <button type="button" className="secondary" aria-expanded={visible} onClick={() => setVisible(!visible)}>
+      {visible ? 'بستن نقشه' : 'مشاهدهٔ تعمیرگاه روی نقشه'}
+    </button>
+    {visible && <section aria-label={`موقعیت ${shop.name} روی نقشه`}>
+      <WorkshopMap position={[latitude, longitude]} readOnly onPick={() => {}} />
+    </section>}
+  </div>;
+}
+
+export default function WorkshopBrowser({ filters, initialQuery = '', suggestions = false, showGuestMap = false, onBook }) {
   const { city, service, cities, specialties } = filters;
   const [query, setQuery] = useState(initialQuery);
   const [rows, setRows] = useState([]);
@@ -114,9 +132,12 @@ export default function WorkshopBrowser({ filters, initialQuery = '', suggestion
         {suggestions && <p className="muted">{rows[0].distance != null ? 'نزدیک‌ترین تعمیرگاه‌ها' : 'بیشترین ظرفیت آزاد'} در هفت روز آینده</p>}
         <div className="panel-list">{rows.slice(0, suggestions ? rows.length : 20).map(shop => {
           const open = expanded === shop.id;
+          const toggleDetails = () => setExpanded(open ? null : shop.id);
           const cityName = cities.find(item => item.id === shop.city_id)?.name;
           return <article className="panel-item workshop-result" key={shop.id}>
-            <h3>{shop.name}</h3>
+            <h3>{showGuestMap
+              ? <button type="button" className="workshop-name" aria-expanded={open} onClick={toggleDetails}>{shop.name}</button>
+              : shop.name}</h3>
             <p>{[cityName, shop.address].filter(Boolean).join(' · ')}</p>
             <p>{specialties.filter(item => shop.specialty_ids.includes(item.id)).map(item => item.name).join('، ')}</p>
             {suggestions && <p className="suggestion-info">
@@ -126,9 +147,10 @@ export default function WorkshopBrowser({ filters, initialQuery = '', suggestion
             </p>}
             <div className="vehicle-actions">
               <button className="primary" onClick={() => onBook(shop)}>رزرو نوبت</button>
-              <button className="secondary" aria-expanded={open} onClick={() => setExpanded(open ? null : shop.id)}>{open ? 'بستن جزئیات' : 'ساعت کاری و نظرات'}</button>
+              <button className="secondary" aria-expanded={open} onClick={toggleDetails}>{open ? 'بستن جزئیات' : 'ساعت کاری و نظرات'}</button>
             </div>
             {open && <div className="workshop-public-info">
+              {showGuestMap && <GuestWorkshopMap shop={shop} />}
               {shop.description && <p>{shop.description}</p>}
               <a href={`tel:${shop.phone}`}>تماس با تعمیرگاه · <bdi>{shop.phone}</bdi></a>
               <h4>ساعت کاری</h4><WorkingHours id={shop.id} />
