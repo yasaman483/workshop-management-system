@@ -34,7 +34,6 @@ const sections = [
   ['my-workshops', 'store', 'تعمیرگاه‌های من'],
   ['appointments', 'calendar', 'نوبت‌ها'],
   ['schedule', 'calendar', 'برنامهٔ کاری'],
-  ['slots', 'calendar', 'بازه‌های تقویمی'],
   ['holidays', 'holidays', 'تعطیلات'],
   ['reviews', 'star', 'نظرات'],
   ['photos', 'image', 'تصاویر'],
@@ -45,6 +44,7 @@ const sections = [
 
 function currentSection() {
   const name = window.location.hash.slice(1)
+  if (name === 'slots') return 'schedule'
   return sections.some(([id]) => id === name) || name === 'edit' ? name : 'dashboard'
 }
 
@@ -194,6 +194,12 @@ function App({ embedded = false }: { embedded?: boolean }) {
     window.scrollTo(0, 0)
     mainRef.current?.scrollTo(0, 0)
   }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection === 'schedule' && selectedId !== null && window.location.hash === '#slots') {
+      document.getElementById('slots')?.scrollIntoView()
+    }
+  }, [activeSection, selectedId, scheduleShopId, scheduleError])
 
   useEffect(() => {
     if (activeSection !== 'directory') return
@@ -609,8 +615,11 @@ function App({ embedded = false }: { embedded?: boolean }) {
             run={run} loadMine={loadMine} />
         )}
 
-        {activeSection === 'schedule' && selectedId !== null && (
+        {activeSection === 'schedule' && selectedId !== null && (<>
           <section className="section" id="schedule">
+            <div className="section-head">
+              <a className="quiet" href="#slots">رفتن به بازه‌های تقویمی</a>
+            </div>
             {scheduleError ? <div className="vehicle-error">
               <p role="alert" className="error">{scheduleError}</p>
               <button className="secondary" onClick={() => setScheduleAttempt(n => n + 1)}>تلاش دوباره</button>
@@ -618,9 +627,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
               ? <WeeklySchedule key={selectedId} days={days} onSave={saveSchedule} />
               : <p className="api-note">در انتظار دریافت برنامهٔ تعمیرگاه…</p>}
           </section>
-        )}
 
-        {activeSection === 'slots' && selectedId !== null && (
           <section className="section" id="slots">
             <div className="section-head">
               <div>
@@ -663,7 +670,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
             <DatedSlots key={String(selectedId) + ':' + (generated?.revision ?? 0)}
               shopId={selectedId} initialDate={generated?.date} />
           </section>
-        )}
+        </>)}
 
         {selectedId !== null && (
           <WorkshopHolidays key={`holidays-${selectedId}`} shopId={selectedId} visible={activeSection === 'holidays'}
