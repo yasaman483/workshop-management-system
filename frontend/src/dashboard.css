@@ -217,6 +217,12 @@
 .workshop-result .vehicle-actions button { padding:8px 11px; font-size:12px; min-height:40px; }
 .workshop-public-info { margin-top:16px; border-top:1px solid #e4edf5; padding-top:14px; font-size:13px; }
 .workshop-public-info h4 { margin:16px 0 8px; }
+.workshop-name { background:none; border:0; padding:4px 0; font:inherit; color:var(--navy); text-decoration:underline; text-underline-offset:4px; cursor:pointer; }
+.guest-workshop-map { display:grid; gap:8px; margin-bottom:12px; }
+.guest-workshop-map > button { justify-self:start; }
+.guest-workshop-map .map-shell { overflow:hidden; border:1px solid #dce5ee; border-radius:12px; }
+.guest-workshop-map .leaflet-map { height:clamp(210px,35vh,300px); width:100%; isolation:isolate; }
+.guest-workshop-map .map-hint { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; padding:8px 12px; }
 .working-hours { margin:0; padding:6px 12px; border-radius:12px; background:#f6f9fc; }
 .working-hours div { display:flex; justify-content:space-between; padding:6px 0; gap:8px; }
 .working-hours dd { margin:0; }
