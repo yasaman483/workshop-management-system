@@ -279,3 +279,109 @@ def test_manager_cancellation_releases_capacity_and_prevents_reviews(api, accoun
         api.get(f"/workshops/{shop}/availability", params=dates).json()[0]["availability"] == "OPEN"
     )
     assert book(api, customer, car, first)["id"] != item["id"]
+
+
+def test_emergency_holiday_cancels_bookings_and_sends_once(api, account, schedule, monkeypatch):
+    from app.modules.notifications import sms_worker
+
+    manager, shop, dates, slots = schedule
+    base = f"/workshops/{shop}"
+    customers = [account(), account()]
+    bookings = [
+        book(api, customer, vehicle(api, customer), slot)["id"]
+        for customer, slot in zip(customers, slots, strict=True)
+    ]
+    phones = [api.get("/auth/me", headers=c).json()["phone"] for c in customers]
+    sent = []
+
+    def fake_send(phone, message):
+        sent.append((phone, message))
+        return str(len(sent))
+
+    monkeypatch.setattr(sms_worker, "send_sms", fake_send)
+    monkeypatch.setattr(settings, "SMS_ENABLED", True)
+    data = {"holiday_date": dates["from_date"], "reason": "خرابی تجهیزات"}
+    assert api.post(base + "/holidays", headers=account("SHOP_MANAGER"), json=data).status_code == 404
+    holiday = api.post(base + "/holidays", headers=manager, json=data)
+    assert holiday.status_code == 201, holiday.text
+    assert api.post(base + "/holidays", headers=manager, json=data).status_code == 409
+    assert api.get(base + "/availability", params=dates).json() == []
+    sms_worker.process_sms_queue()
+    sms_worker.process_sms_queue()
+    assert len(sent) == 2
+    for customer, phone, bid in zip(customers, phones, bookings, strict=True):
+        notices = api.get("/notifications", headers=customer).json()["items"]
+        bodies = [n["body"] for n in notices if n["appointment_id"] == bid
+                  and n["type"] == "APPOINTMENT_CANCELLED"]
+        assert len(bodies) == 1 and "تعطیلی تعمیرگاه" in bodies[0]
+        assert (phone, bodies[0]) in sent
+    assert api.delete(base + f"/holidays/{holiday.json()['id']}", headers=manager).status_code == 204
+    for customer, bid in zip(customers, bookings, strict=True):
+        assert api.get(f"/appointments/{bid}", headers=customer).json()["status"] == "CANCELLED"
+
+
+def test_emergency_holiday_empty_slots_preserves_manual_block(api, schedule):
+    manager, shop, dates, (first, second) = schedule
+    base = f"/workshops/{shop}"
+    assert api.patch(
+        base + f"/slots/{second}", headers=manager, json={"status": "BLOCKED"}
+    ).is_success
+    result = api.post(base + "/holidays", headers=manager, json={"holiday_date": dates["from_date"]})
+    assert result.status_code == 201, result.text
+    assert api.get(base + "/availability", params=dates).json() == []
+    assert api.delete(base + f"/holidays/{result.json()['id']}", headers=manager).status_code == 204
+    assert [s["slot_id"] for s in api.get(base + "/availability", params=dates).json()] == [first]
+
+
+def test_holiday_preserves_other_dates_and_prior_cancellations(api, account, schedule):
+    manager, shop, dates, (first, second) = schedule
+    customer = account()
+    base = f"/workshops/{shop}"
+    car = vehicle(api, customer)
+    cancelled = book(api, customer, car, first)["id"]
+    assert api.post(f"/appointments/{cancelled}/cancel", headers=customer, json={}).is_success
+    affected = book(api, customer, car, second)["id"]
+    later = (datetime.fromisoformat(dates["from_date"]).date() + timedelta(days=7)).isoformat()
+    window = {"from_date": later, "to_date": later}
+    assert api.post(base + "/slots/generate", json=window, headers=manager).is_success
+    slot = api.get(base + "/availability", params=window).json()[0]["slot_id"]
+    unaffected = book(api, customer, vehicle(api, customer), slot)["id"]
+    assert api.post(
+        base + "/holidays", headers=manager, json={"holiday_date": dates["from_date"]}
+    ).status_code == 201
+    assert api.get(f"/appointments/{unaffected}", headers=customer).json()["status"] == "BOOKED"
+    notices = api.get("/notifications", headers=customer).json()["items"]
+    assert sorted(n["appointment_id"] for n in notices if n["type"] == "APPOINTMENT_CANCELLED") == [
+        cancelled, affected
+    ]
+
+
+def test_holiday_failure_rolls_back_cancellation_and_queue(api, account, schedule, monkeypatch):
+    from sqlalchemy import select
+
+    from app.db.session import SessionLocal
+    from app.modules.notifications.models import Notification, SMSLog
+    from app.modules.workshops import service
+
+    manager, shop, dates, (first, _) = schedule
+    customer = account()
+    bid = book(api, customer, vehicle(api, customer), first)["id"]
+    base = f"/workshops/{shop}"
+    original = service.stage_manager_cancellation
+
+    def fail_after_staging(db, *args):
+        original(db, *args)
+        db.flush()
+        raise RuntimeError("simulated failure")
+
+    monkeypatch.setattr(settings, "SMS_ENABLED", True)
+    monkeypatch.setattr(service, "stage_manager_cancellation", fail_after_staging)
+    with pytest.raises(RuntimeError, match="simulated failure"):
+        api.post(base + "/holidays", headers=manager, json={"holiday_date": dates["from_date"]})
+    assert api.get(base + "/holidays", headers=manager).json() == []
+    assert api.get(f"/appointments/{bid}", headers=customer).json()["status"] == "BOOKED"
+    assert len(api.get(base + "/availability", params=dates).json()) == 2
+    with SessionLocal() as db:
+        assert db.scalar(
+            select(SMSLog.id).join(Notification).where(Notification.appointment_id == bid)
+        ) is None

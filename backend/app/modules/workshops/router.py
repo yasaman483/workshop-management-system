@@ -287,10 +287,10 @@ def create_holiday(
     shop: Owned,
     db: DB,
 ):
-    """Create a holiday for the workshop."""
+    """Close the date and cancel all active bookings, notifying affected customers."""
     return service.create_holiday(
         db=db,
-        shop_id=shop.id,
+        shop=shop,
         payload=payload,
     )
 
