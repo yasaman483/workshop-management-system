@@ -9,7 +9,7 @@ directly from the map.
 import json
 import os
 import time as time_module
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib import request as url_request
 from urllib.error import HTTPError, URLError
@@ -17,13 +17,27 @@ from urllib.parse import urlencode
 
 from fastapi import HTTPException
 from sqlalchemy import select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
+from app.modules.bookings.models import Appointment, AppointmentStatus
+from app.modules.bookings.visits import stage_manager_cancellation
 
-from .models import City, Specialty, WorkshopSlotTemplate, WorkshopWorkingDay,\
-    SlotStatus, TimeSlot, WorkshopHoliday
-from .schemas import WeeklyScheduleUpdate, TimeSlotGenerationRequest, WorkshopHolidayCreate
+from .models import (
+    City,
+    SlotStatus,
+    Specialty,
+    TimeSlot,
+    Workshop,
+    WorkshopHoliday,
+    WorkshopSlotTemplate,
+    WorkshopWorkingDay,
+)
+from .schemas import (
+    TimeSlotGenerationRequest,
+    WeeklyScheduleUpdate,
+    WorkshopHolidayCreate,
+)
 
 ENDPOINT = 'https://nominatim.openstreetmap.org/search'
 MIN_INTERVAL_SECONDS = 1.0
@@ -189,38 +203,71 @@ def generate_time_slots(
         db.rollback()
         raise
 
+
+def _close_day(db: Session, shop: Workshop, day: date) -> None:
+    # Reservations lock slots while rescheduling locks the appointment first.
+    # Fail atomically on contention rather than waiting in the opposite order.
+    slots = db.scalars(
+        select(TimeSlot)
+        .where(TimeSlot.shop_id == shop.id, TimeSlot.slot_date == day)
+        .order_by(TimeSlot.id)
+        .with_for_update(nowait=True)
+    ).all()
+    if not slots:
+        return
+    by_id = {slot.id: slot for slot in slots}
+    bookings = db.scalars(
+        select(Appointment)
+        .where(
+            Appointment.shop_id == shop.id,
+            Appointment.slot_id.in_(by_id.keys()),
+            Appointment.status == AppointmentStatus.BOOKED,
+        )
+        .order_by(Appointment.id)
+        .with_for_update(nowait=True)
+    ).all()
+    for slot in slots:
+        if slot.status == SlotStatus.OPEN:
+            slot.status = SlotStatus.BLOCKED
+            slot.blocked_reason = 'HOLIDAY'
+
+    now = datetime.now(timezone.utc)
+    for booking in bookings:
+        stage_manager_cancellation(
+            db, shop, booking, by_id[booking.slot_id], now, 'تعطیلی تعمیرگاه'
+        )
+
+
 def create_holiday(
     db: Session,
-    shop_id: int,
+    shop: Workshop,
     payload: WorkshopHolidayCreate,
 ) -> WorkshopHoliday:
-    """Create a holiday before calendar slots are generated for its date."""
-    existing_slot = db.scalar(
-        select(TimeSlot.id)
-        .where(
-            TimeSlot.shop_id == shop_id,
-            TimeSlot.slot_date == payload.holiday_date,
-        )
-        .limit(1)
-    )
-    if existing_slot is not None:
-        raise HTTPException(
-            409,
-            'Cannot add a holiday after calendar slots were generated for this date',
-        )
-
-    holiday = WorkshopHoliday(
-        shop_id=shop_id,
-        holiday_date=payload.holiday_date,
-        reason=payload.reason,
-    )
-    db.add(holiday)
-
+    """The Owned dependency locks this shop, serializing holidays and slot generation."""
     try:
+        existing = db.scalar(
+            select(WorkshopHoliday.id).where(
+                WorkshopHoliday.shop_id == shop.id,
+                WorkshopHoliday.holiday_date == payload.holiday_date,
+            )
+        )
+        if existing is not None:
+            raise HTTPException(409, 'A holiday already exists for this date')
+
+        holiday = WorkshopHoliday(
+            shop_id=shop.id, holiday_date=payload.holiday_date, reason=payload.reason
+        )
+        db.add(holiday)
+        _close_day(db, shop, payload.holiday_date)
         db.commit()
-    except IntegrityError:
+    except OperationalError as exc:
         db.rollback()
-        raise HTTPException(409, 'A holiday already exists for this date') from None
+        if getattr(exc.orig, 'sqlstate', None) == '55P03':
+            raise HTTPException(409, 'Bookings are being updated, retry the holiday request') from None
+        raise
+    except Exception:
+        db.rollback()
+        raise
 
     db.refresh(holiday)
     return holiday

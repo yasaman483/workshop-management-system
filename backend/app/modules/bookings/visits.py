@@ -47,16 +47,29 @@ def finalize_visit(
     now = clock()
     if status != AppointmentStatus.CANCELLED and now < slot_start(slot):
         raise VisitConflict("Appointment has not started")
-    item.status = status
-    item.status_changed_at = now
     item.shop_note = note
     if status == AppointmentStatus.CANCELLED:
-        item.cancelled_at = now
-        item.cancelled_by = shop.manager_id
-        item.cancel_reason = note
-        add_appointment_notification(db, item, shop, slot, NotificationType.APPOINTMENT_CANCELLED)
+        stage_manager_cancellation(db, shop, item, slot, now, note)
     else:
+        item.status = status
+        item.status_changed_at = now
         notify_visit_outcome(db, item, shop, slot)
     db.commit()
     db.refresh(item)
     return item
+
+
+def stage_manager_cancellation(
+    db: Session,
+    shop: Workshop,
+    item: Appointment,
+    slot: TimeSlot,
+    now: datetime,
+    reason: str | None,
+) -> None:
+    """Cancel a locked booking and stage its notifications in the caller's transaction."""
+    item.status = AppointmentStatus.CANCELLED
+    item.status_changed_at = item.cancelled_at = now
+    item.cancelled_by = shop.manager_id
+    item.cancel_reason = reason
+    add_appointment_notification(db, item, shop, slot, NotificationType.APPOINTMENT_CANCELLED)
