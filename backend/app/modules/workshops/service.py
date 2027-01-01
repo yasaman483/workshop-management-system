@@ -62,7 +62,7 @@ def check_specialties(db: Session, specialty_ids: list[int]) -> None:
 def city_name(db: Session, city_id: int) -> str:
     city = db.get(City, city_id)
     if city is None:
-        raise HTTPException(422, f'Unknown city_id: {city_id}')
+        raise HTTPException(400, f'Unknown city_id: {city_id}')
     return city.name
 
 

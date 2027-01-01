@@ -63,7 +63,7 @@ def test_only_shop_manager_can_create_and_edit_workshop(client, create_user, ref
 
     path = f"/workshops/{body['id']}"
     assert client.post('/workshops', json=DATA | {'specialty_ids': [1, 99]}).status_code == 400
-    assert client.post('/workshops', json=DATA | {'city_id': 99}).status_code == 422
+    assert client.post('/workshops', json=DATA | {'city_id': 99}).status_code == 400
 
     # Other manager gets 404 on write operations
     app.dependency_overrides[get_current_user] = lambda: other_manager
@@ -189,7 +189,7 @@ def test_leaflet_precision_and_patch_validation(client, create_user, db_session,
         f'/workshops/{shop_id}',
         json={'city_id': 999, 'latitude': 35.7, 'longitude': 51.4},
     )
-    assert bad_city.status_code == 422
+    assert bad_city.status_code == 400
 
 
 def test_geocode_on_create_and_patch_without_coordinates(client, create_user, reference_rows, monkeypatch):
