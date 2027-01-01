@@ -92,7 +92,7 @@ def test_city_name_and_check_specialties(db_session):
     assert service.city_name(db_session, c.id) == 'تهران'
     with pytest.raises(HTTPException) as exc:
         service.city_name(db_session, 999)
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 422
 
     service.check_specialties(db_session, [])
     service.check_specialties(db_session, [s_active.id])
